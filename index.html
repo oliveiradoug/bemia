@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BEM.IA — Gerador de conteúdo</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#202522;background:#f3f6f4}
+*{box-sizing:border-box}body{margin:0;padding:22px}
+main{max-width:760px;margin:24px auto;background:#fff;padding:26px;border-radius:16px;box-shadow:0 4px 20px #183b2b12}
+h1{color:#176b4d;margin:0 0 8px}p{line-height:1.5}
+label{display:block;font-weight:bold;margin:18px 0 7px}
+input,textarea{width:100%;padding:12px;border:1px solid #bdc9c2;border-radius:8px;font:inherit}
+textarea{min-height:95px;resize:vertical}
+button{border:0;border-radius:9px;padding:13px 18px;background:#176b4d;color:white;font-size:16px;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}.secondary{background:#e7f0eb;color:#17563e}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}.status{margin-top:16px;padding:12px;border-radius:8px;background:#edf5f0}
+.video{border:1px solid #d8e2dc;border-radius:12px;padding:16px;margin-top:16px}
+.video h3{margin-top:0;color:#176b4d}.video pre{white-space:pre-wrap;font:inherit;line-height:1.5}
+small{color:#59665f}.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>BEM.IA</h1>
+<p>Vamos preparar seus vídeos para a BEM.IA.</p>
+<label for="tema">Tema do vídeo</label>
+<input id="tema" value="Solidariedade no Natal" maxlength="180" placeholder="Ex.: Solidariedade no Natal">
+<label for="quantidade">Quantidade de vídeos</label>
+<input id="quantidade" type="number" min="1" max="10" value="1">
+<label for="orientacao">Orientações adicionais (opcional)</label>
+<textarea id="orientacao" placeholder="Ex.: tom acolhedor, história realista, chamada para ajudar..."></textarea>
+<div class="actions"><button id="criar" onclick="criar()">Criar roteiros</button></div>
+<div id="status" class="status hidden" role="status"></div>
+<section id="resultados"></section>
+<p><small>Esta versão envia o tema ao servidor configurado para gerar roteiros com IA. Ela não cria o arquivo de vídeo nem publica automaticamente. A chave da IA fica no servidor, nunca nesta página.</small></p>
+</main>
+<script>
+async function criar(){
+ const tema=document.getElementById('tema').value.trim();
+ const quantidade=Number(document.getElementById('quantidade').value);
+ const orientacao=document.getElementById('orientacao').value.trim();
+ const btn=document.getElementById('criar'), status=document.getElementById('status'), area=document.getElementById('resultados');
+ if(!tema || !Number.isInteger(quantidade) || quantidade<1 || quantidade>10){
+  status.textContent='Informe um tema e uma quantidade entre 1 e 10.';status.classList.remove('hidden');return;
+ }
+ btn.disabled=true;btn.textContent='Criando...';status.textContent='Enviando o pedido para a IA...';status.classList.remove('hidden');area.innerHTML='';
+ try{
+  const r=await fetch('/api/roteiros',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tema,quantidade,orientacao})});
+  const data=await r.json();
+  if(!r.ok) throw new Error(data.error || 'Não foi possível gerar os roteiros.');
+  (data.videos||[]).forEach((v,i)=>{
+   const card=document.createElement('article');card.className='video';
+   const title=document.createElement('h3');title.textContent=`Vídeo ${i+1} — ${v.titulo||'Roteiro'}`;
+   const roteiro=document.createElement('pre');roteiro.textContent='ROTEIRO\\n'+(v.roteiro||'');
+   const prompt=document.createElement('pre');prompt.textContent='PROMPT DE PRODUÇÃO\\n'+(v.prompt||'');
+   const copy=document.createElement('button');copy.className='secondary';copy.textContent='Copiar roteiro e prompt';
+   copy.onclick=()=>navigator.clipboard.writeText(title.textContent+'\\n\\n'+roteiro.textContent+'\\n\\n'+prompt.textContent);
+   card.append(title,roteiro,prompt,copy);area.append(card);
+  });
+  status.textContent=`Pronto: ${data.videos.length} roteiro(s) gerado(s). Revise antes de produzir.`;
+ }catch(e){
+  status.textContent=e.message.includes('Failed to fetch')?'Não foi possível acessar o servidor. Confira se ele está iniciado e tente novamente.':e.message;
+ }finally{btn.disabled=false;btn.textContent='Criar roteiros';}
+}
+</script>
+</body></html>
