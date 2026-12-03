@@ -1,27 +1,40 @@
-# BEM.IA — primeira integração com IA
+# BEM.IA — criador de vídeos
 
-## O que esta etapa entrega
-- Mantém os campos centrais da página: tema e quantidade.
-- Adiciona orientações opcionais.
-- O botão envia os dados ao servidor.
-- O servidor solicita roteiros à API de IA e devolve roteiro + prompt por vídeo.
-- A chave fica no servidor, em `.env`, e não no HTML.
+A BEM.IA prepara roteiros e cenas em português para vídeos solidários, motivacionais, religiosos e comerciais. O fluxo também pode gerar imagens para cada cena, narração local, legendas sincronizadas e um vídeo MP4 vertical. Os projetos e arquivos produzidos ficam salvos no navegador; o MP4 pode ser baixado ou enviado ao Google Drive.
 
-## Como executar
+## Como executar localmente
+
 1. Instale Node.js 20 ou superior.
-2. No terminal, entre na pasta deste projeto e execute `npm install`.
-3. Copie `.env.example` para `.env` e coloque sua chave de API em `OPENAI_API_KEY`.
-4. Execute `npm start`.
-5. Abra `http://localhost:3000`.
+2. Na pasta do projeto, execute `npm install`.
+3. Copie `.env.example` para `.env` e preencha somente as integrações que pretende usar.
+4. Execute `npm start` e abra `http://localhost:3000`.
+
+O primeiro `npm start` baixa os recursos do mecanismo de narração. É necessária conexão à internet nessa etapa.
+
+## Configurações
+
+- `GEMINI_API_KEY` é necessária para gerar roteiros. A chave é lida somente pelo servidor.
+- `GEMINI_MODEL` é opcional; o padrão definido em `server.js` é `gemini-3.5-flash-lite`.
+- `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` são necessários para gerar imagens das cenas.
+- `GOOGLE_CLIENT_ID` é necessário para autorizar o envio de MP4 ao Google Drive.
+- `PORT` é opcional e usa `3000` localmente.
+
+Não publique nem compartilhe o arquivo `.env`. No Render, configure os valores como variáveis de ambiente do serviço.
 
 ## Estrutura
-- `public/index.html`: página da aplicação.
-- `server.js`: endpoint protegido que conversa com a API.
-- `.env.example`: modelo de configuração (não contém chave).
 
-## Importante
-Esta entrega é o código da integração, não uma aplicação publicada na internet.
-A chave de API é fornecida pelo proprietário e pode gerar custos de uso. Não compartilhe o arquivo `.env`.
-A etapa ainda não cria MP4, não controla o CapCut e não publica no Buffer/TikTok.
+- `server.js` inicia o Express, serve `public/` e protege as chamadas de IA no servidor.
+- `public/index.html` é a interface servida pela aplicação e contém o fluxo de produção, edição e exportação.
+- `public/tts-worker.js` e `scripts/fetch-tts-assets.js` preparam a narração local no navegador.
+- `index.html` na raiz é uma versão inicial antiga; o Express serve `public/index.html`.
 
-Modelo padrão configurado: `gpt-6.2-sol`, conforme o catálogo atual da API OpenAI.
+## Etapas do fluxo
+
+1. Escolher a modalidade, informar tema e orientações e gerar os roteiros.
+2. Editar títulos, roteiro e campos de cada cena; as alterações são salvas automaticamente no navegador. Gerar imagens individuais ou em lote.
+3. Gerar e ouvir a narração, que é sincronizada às cenas e às legendas.
+4. Montar o vídeo vertical MP4 com trilha instrumental CC0 ou áudio próprio.
+5. Baixar o MP4 ou, após configurar o Google OAuth, salvá-lo no Drive.
+
+A geração de imagens pode consumir a cota da conta Cloudflare. A montagem do MP4 ocorre no navegador e baixa os componentes FFmpeg quando necessário.
+
