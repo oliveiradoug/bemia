@@ -128,7 +128,9 @@ function prepararNarrador(){
   }else if(data.type==='done'&&narradorAtivo&&data.id===narradorAtivo.id){
    const item=narradorAtivo;
    if(item.url)URL.revokeObjectURL(item.url);
-   item.url=URL.createObjectURL(criarWav(data.audio,data.sampleRate));
+   item.blob=criarWav(data.audio,data.sampleRate);
+   item.url=URL.createObjectURL(item.blob);
+   item.button.closest('.video').audioBlob=item.blob;
    item.audio.src=item.url;
    item.audio.hidden=false;
    item.status.textContent='Narração pronta! Você já pode ouvir o áudio.';
@@ -154,6 +156,111 @@ function prepararNarrador(){
   }
  };
  narradorWorker.postMessage({type:'load',base:new URL('/',location.href).href});
+}
+
+
+let ffmpegMotor=null;
+let ffmpegCarregando=null;
+async function carregarFFmpeg(status){
+ if(ffmpegMotor)return ffmpegMotor;
+ if(ffmpegCarregando)return ffmpegCarregando;
+ ffmpegCarregando=(async()=>{
+  status.textContent='Baixando o motor de montagem de vídeo (cerca de 31 MB). Isso acontece apenas na primeira utilização...';
+  const {FFmpeg}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js');
+  const ffmpeg=new FFmpeg();
+  const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
+  async function blobURL(url,tipo){
+   const resposta=await fetch(url);
+   if(!resposta.ok)throw new Error('Não foi possível baixar o componente de vídeo.');
+   return URL.createObjectURL(new Blob([await resposta.arrayBuffer()],{type:tipo}));
+  }
+  const coreURL=await blobURL(base+'/ffmpeg-core.js','text/javascript');
+  const wasmURL=await blobURL(base+'/ffmpeg-core.wasm','application/wasm');
+  await ffmpeg.load({coreURL,wasmURL});
+  ffmpegMotor=ffmpeg;
+  return ffmpeg;
+ })();
+ try{return await ffmpegCarregando;}finally{ffmpegCarregando=null;}
+}
+function desenharLegenda(ctx,texto){
+ const textoLimpo=String(texto||'').trim();
+ if(!textoLimpo)return;
+ const larguraMax=920;
+ let tamanho=46;
+ let linhas=[];
+ const montarLinhas=()=>{
+  ctx.font='bold '+tamanho+'px Arial';
+  linhas=[];
+  let linha='';
+  textoLimpo.split(/\\s+/).forEach(palavra=>{
+   const teste=linha?linha+' '+palavra:palavra;
+   if(ctx.measureText(teste).width>larguraMax&&linha){linhas.push(linha);linha=palavra;}
+   else linha=teste;
+  });
+  if(linha)linhas.push(linha);
+ };
+ montarLinhas();
+ while(linhas.length>5&&tamanho>34){tamanho-=2;montarLinhas();}
+ const alturaLinha=Math.round(tamanho*1.24);
+ const altura=Math.max(150,linhas.length*alturaLinha+58);
+ const y=1920-altura-70;
+ ctx.fillStyle='rgba(0,0,0,0.68)';
+ ctx.beginPath();ctx.roundRect(48,y,984,altura,24);ctx.fill();
+ ctx.font='bold '+tamanho+'px Arial';
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#ffffff';
+ linhas.forEach((linha,i)=>ctx.fillText(linha,540,y+29+alturaLinha*(i+.5),larguraMax));
+}
+async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,preview,linkDownload){
+ const total=controlesImagem.reduce((s,x)=>s+Math.max(1,Number(x.cena.duracao_segundos)||10),0);
+ if(!card.audioBlob)throw new Error('Primeiro, gere a narração completa deste vídeo.');
+ const imagens=controlesImagem.map(x=>x.resultado.querySelector('img'));
+ if(imagens.some(x=>!x))throw new Error('Gere todas as imagens das cenas antes de montar o vídeo.');
+ const ffmpeg=await carregarFFmpeg(status);
+ const prefixo='bemia_'+Date.now();
+ const lista=[];
+ status.textContent='Preparando imagens e legendas...';
+ for(let i=0;i<imagens.length;i++){
+  const imagem=imagens[i];
+  if(!imagem.complete)await new Promise((resolve,reject)=>{imagem.onload=resolve;imagem.onerror=()=>reject(new Error('Uma imagem não carregou.'));});
+  const canvas=document.createElement('canvas');canvas.width=1080;canvas.height=1920;
+  const ctx=canvas.getContext('2d');
+  const escala=Math.max(1080/imagem.naturalWidth,1920/imagem.naturalHeight);
+  const w=imagem.naturalWidth*escala,h=imagem.naturalHeight*escala;
+  ctx.drawImage(imagem,(1080-w)/2,(1920-h)/2,w,h);
+  desenharLegenda(ctx,controlesImagem[i].cena.narracao||controlesImagem[i].cena.texto_na_tela||'');
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9));
+  if(!blob)throw new Error('Não foi possível preparar uma das imagens.');
+  const nome=prefixo+'_cena_'+i+'.jpg';
+  await ffmpeg.writeFile(nome,new Uint8Array(await blob.arrayBuffer()));
+  const duracao=Math.max(1,Number(controlesImagem[i].cena.duracao_segundos)||10);
+  lista.push("file '"+nome+"'","duration "+duracao);
+ }
+ lista.push("file '"+prefixo+'_cena_'+(imagens.length-1)+".jpg'");
+ const listaNome=prefixo+'_lista.txt';
+ await ffmpeg.writeFile(listaNome,new TextEncoder().encode(lista.join('\\n')));
+ const vozNome=prefixo+'_voz.wav';
+ await ffmpeg.writeFile(vozNome,new Uint8Array(await card.audioBlob.arrayBuffer()));
+ const args=['-f','concat','-safe','0','-i',listaNome,'-i',vozNome];
+ let mapaAudio='1:a';
+ if(arquivoMusica){
+  const extensao=(arquivoMusica.name.split('.').pop()||'mp3').toLowerCase().replace(/[^a-z0-9]/g,'')||'mp3';
+  const musicaNome=prefixo+'_trilha.'+extensao;
+  await ffmpeg.writeFile(musicaNome,new Uint8Array(await arquivoMusica.arrayBuffer()));
+  args.push('-stream_loop','-1','-i',musicaNome,'-filter_complex','[1:a]volume=1.0[voz];[2:a]volume=0.14[trilha];[voz][trilha]amix=inputs=2:duration=first:dropout_transition=2[audio]');
+  mapaAudio='[audio]';
+ }
+ args.push('-map','0:v','-map',mapaAudio,'-t',String(total),'-vf','fps=30,scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,format=yuv420p','-c:v','libx264','-preset','ultrafast','-crf','23','-r','30','-c:a','aac','-b:a','128k','-movflags','+faststart',prefixo+'.mp4');
+ status.textContent='Montando o MP4. O navegador pode levar alguns minutos; mantenha esta aba aberta...';
+ await ffmpeg.exec(args);
+ status.textContent='Finalizando arquivo para download...';
+ const resultado=await ffmpeg.readFile(prefixo+'.mp4');
+ const blob=new Blob([resultado.buffer],{type:'video/mp4'});
+ if(card.videoURL)URL.revokeObjectURL(card.videoURL);
+ card.videoURL=URL.createObjectURL(blob);
+ preview.src=card.videoURL;preview.hidden=false;
+ linkDownload.href=card.videoURL;linkDownload.download=(v.titulo||'video-bemia').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()+'.mp4';
+ linkDownload.hidden=false;
+ status.textContent='Vídeo pronto! Confira a prévia e clique em Baixar MP4.';
 }
 
 async function criar(){
@@ -184,13 +291,15 @@ async function criar(){
    voiceSelect.dataset.voiceSelector='true';
    voiceWrap.append(voiceLabel,voiceSelect);card.append(voiceWrap);
    const controlesImagem=[];
+   let itemNarracao=null;
    if(Array.isArray(v.cenas)&&v.cenas.some(c=>c.narracao&&c.narracao.trim())){
     const ttsBox=document.createElement('section');ttsBox.style.marginTop='18px';ttsBox.style.padding='12px';ttsBox.style.background='#edf5f0';ttsBox.style.borderRadius='10px';
     const ttsButton=document.createElement('button');ttsButton.className='secondary';ttsButton.textContent='Gerar narração completa';
     const ttsStatus=document.createElement('p');ttsStatus.style.margin='9px 0';ttsStatus.textContent='A voz escolhida acima será usada em todas as cenas deste vídeo.';
     const ttsAudio=document.createElement('audio');ttsAudio.controls=true;ttsAudio.hidden=true;ttsAudio.style.width='100%';
     const textoNarracao=v.cenas.map(c=>c.narracao||'').filter(t=>t.trim()).join('\n\n');
-    const item={button:ttsButton,status:ttsStatus,audio:ttsAudio,text:textoNarracao,voice:voiceSelect.value,url:null,id:null};
+    const item={button:ttsButton,status:ttsStatus,audio:ttsAudio,text:textoNarracao,voice:voiceSelect.value,url:null,id:null,blob:null};
+    itemNarracao=item;
     ttsButton.onclick=()=>{
      if(narradorAtivo)return;
      item.voice=voiceSelect.value;
@@ -268,6 +377,24 @@ async function criar(){
     };
     loteBox.append(loteButton,loteStatus);card.append(loteBox);
    }
+
+   const exportBox=document.createElement('section');exportBox.style.margin='18px 0';exportBox.style.padding='14px';exportBox.style.border='1px solid #176b4d';exportBox.style.borderRadius='10px';
+   const exportTitle=document.createElement('h4');exportTitle.textContent='Montar vídeo final';exportBox.append(exportTitle);
+   const musicaLabel=document.createElement('label');musicaLabel.textContent='Trilha de fundo (opcional — use um áudio que você tenha direito de utilizar)';musicaLabel.style.margin='8px 0';
+   const musicaInput=document.createElement('input');musicaInput.type='file';musicaInput.accept='audio/*';musicaInput.style.margin='8px 0 12px';exportBox.append(musicaLabel,musicaInput);
+   const exportButton=document.createElement('button');exportButton.className='primary';exportButton.textContent='Montar vídeo MP4';exportButton.style.width='100%';
+   const exportStatus=document.createElement('p');exportStatus.className='image-status';exportStatus.textContent='Gere todas as imagens e a narração para liberar a montagem.';
+   const previewVideo=document.createElement('video');previewVideo.controls=true;previewVideo.hidden=true;previewVideo.style.width='100%';previewVideo.style.marginTop='12px';
+   const downloadLink=document.createElement('a');downloadLink.textContent='Baixar vídeo MP4';downloadLink.hidden=true;downloadLink.style.display='block';downloadLink.style.marginTop='12px';downloadLink.style.fontWeight='bold';downloadLink.style.color='#176b4d';
+   exportButton.onclick=async()=>{
+    exportButton.disabled=true;downloadLink.hidden=true;
+    try{
+     await montarVideoMp4(card,v,controlesImagem,exportStatus,musicaInput.files[0]||null,previewVideo,downloadLink);
+    }catch(erro){exportStatus.textContent='Não foi possível montar o vídeo: '+erro.message;}
+    finally{exportButton.disabled=false;}
+   };
+   exportBox.append(exportButton,exportStatus,previewVideo,downloadLink);card.append(exportBox);
+
    adicionarBloco('MÚSICA',v.musica);adicionarBloco('EDIÇÃO',v.edicao);adicionarBloco('PROMPT DE PRODUÇÃO',v.prompt);area.append(card);
   });
   status.textContent='Pronto: '+(data.videos||[]).length+' roteiro(s) gerado(s). Revise as informações antes de produzir.';
