@@ -136,32 +136,52 @@ async function synthesize(phones, voice, speed) {
   return output.audio.data;
 }
 
-async function speak({ id, text, voice, speed }) {
+async function speak({ id, text, scenes, voice, speed }) {
   const started = performance.now();
-  const list = sentences(text);
+  const sceneTexts = Array.isArray(scenes) && scenes.length ? scenes : [text || ""];
   const chunks = [];
+  const segments = [];
   let phonemeTime = 0;
   let modelTime = 0;
-  for (let index = 0; index < list.length; index++) {
-    let mark = performance.now();
-    const utterances = fit(list[index]);
-    phonemeTime += performance.now() - mark;
-    for (const phones of utterances) {
-      mark = performance.now();
-      const audio = await synthesize(phones, voice, speed);
-      modelTime += performance.now() - mark;
-      chunks.push(audio);
-      postMessage({ type: "sentence", id, index, total: list.length, phonemes: phones.text });
+  let sampleOffset = 0;
+
+  for (let sceneIndex = 0; sceneIndex < sceneTexts.length; sceneIndex++) {
+    const list = sentences(sceneTexts[sceneIndex] || "");
+    for (let index = 0; index < list.length; index++) {
+      const sentenceChunks = [];
+      let mark = performance.now();
+      const utterances = fit(list[index]);
+      phonemeTime += performance.now() - mark;
+      for (const phones of utterances) {
+        mark = performance.now();
+        const audio = await synthesize(phones, voice, speed);
+        modelTime += performance.now() - mark;
+        chunks.push(audio);
+        sentenceChunks.push(audio);
+      }
+      const sentenceLength = sentenceChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+      if (sentenceLength > 0) {
+        segments.push({
+          text: list[index],
+          sceneIndex,
+          startSample: sampleOffset,
+          endSample: sampleOffset + sentenceLength
+        });
+        sampleOffset += sentenceLength;
+      }
+      postMessage({ type: "sentence", id, index, total: list.length, sceneIndex, phonemes: utterances.map(x => x.text).join(" ") });
     }
   }
+
   const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const audio = new Float32Array(length);
   let offset = 0;
   for (const chunk of chunks) { audio.set(chunk, offset); offset += chunk.length; }
-  postMessage({ type: "done", id, audio, sampleRate: config.sample_rate, phonemeTime, modelTime,
-                totalTime: performance.now() - started }, [audio.buffer]);
+  postMessage({
+    type: "done", id, audio, sampleRate: config.sample_rate, segments,
+    phonemeTime, modelTime, totalTime: performance.now() - started
+  }, [audio.buffer]);
 }
-
 onmessage = async ({ data }) => {
   try {
     if (data.type === "load") {
