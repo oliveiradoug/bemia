@@ -79,7 +79,7 @@ Retorne somente JSON válido neste formato:
       "cenas": [
         {
           "numero": 1,
-          "duracao_segundos": 5,
+          "duracao_segundos": 10,
           "narracao": "Texto exato da narração",
           "visual": "Descrição detalhada da imagem ou vídeo da cena",
           "texto_na_tela": "Frase que aparecerá na tela",
@@ -94,7 +94,7 @@ Retorne somente JSON válido neste formato:
 }
 
 Gere exatamente ${quantidade} vídeos diferentes.
-Cada vídeo deve ter de 4 a 6 cenas, com duração total aproximada de 30 a 45 segundos.
+Para vídeos solidários, motivacionais e religiosos, crie de 7 a 9 cenas, com duração total entre 70 e 90 segundos. Distribua a duração de forma coerente, normalmente entre 8 e 12 segundos por cena, e confira se a soma fica entre 70 e 90 segundos. Para vídeos comerciais, crie de 4 a 6 cenas, com duração total entre 30 e 45 segundos, a menos que o usuário peça explicitamente um vídeo mais longo.
 Adapte o vocabulário, a narrativa, as imagens, a música e a chamada final à modalidade escolhida.`,
       config: {
         systemInstruction: `Você é roteirista e produtor audiovisual da BEM.IA, uma ferramenta brasileira de criação de vídeos.
@@ -105,7 +105,7 @@ ${configuracao.instrucao}
 REGRAS GERAIS:
 - Escreva sempre em português brasileiro, com linguagem humana, clara e natural.
 - Crie um gancho inicial que desperte interesse sem enganar o público.
-- Organize cenas numeradas, com narração simples e específica.
+- Organize cenas numeradas, com narração simples e específica. Nos vídeos solidários, motivacionais e religiosos, desenvolva uma narrativa completa para sustentar de 70 a 90 segundos sem enrolação; nos comerciais, priorize clareza e objetividade.
 - Descreva imagens concretas e adequadas para cada cena.
 - Use textos curtos na tela e sugestões de áudio.
 - Inclua orientações práticas de edição para vídeo vertical 9:16.
