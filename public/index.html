@@ -586,6 +586,37 @@ function adicionarCampoEditavel(container,nome,objeto,chave,aoAlterar){
  campo.setAttribute('aria-label',nome);campo.addEventListener('input',()=>{objeto[chave]=campo.value;aoAlterar();});
  container.append(label,campo);return campo;
 }
+async function alterarCenasProjeto(videoIndex,card,acao,sceneIndex){
+ const status=document.getElementById('status');
+ try{
+  const video=projetoLocal.data?.videos?.[videoIndex];
+  if(!Array.isArray(video?.cenas)||!Number.isInteger(sceneIndex)||sceneIndex<0||sceneIndex>=video.cenas.length)return;
+  if(narradorAtivo?.button.closest('article.video')===card){status.textContent='Aguarde a geração da narração terminar antes de alterar a sequência das cenas.';status.classList.remove('hidden');return;}
+  if(acao==='excluir'&&video.cenas.length<=1){status.textContent='O vídeo precisa manter pelo menos uma cena.';status.classList.remove('hidden');return;}
+  if(acao==='excluir'&&!confirm('Excluir esta cena? A narração e o vídeo montado serão apagados e precisarão ser gerados novamente.'))return;
+  const cenasOriginais=video.cenas.slice();
+  const imagensOriginais=cenasOriginais.map((_,j)=>projetoLocal.imagens[videoIndex+'-'+j]||null);
+  const ordem=cenasOriginais.map((_,j)=>j);
+  if(acao==='subir'&&sceneIndex>0)[ordem[sceneIndex-1],ordem[sceneIndex]]=[ordem[sceneIndex],ordem[sceneIndex-1]];
+  else if(acao==='descer'&&sceneIndex<ordem.length-1)[ordem[sceneIndex],ordem[sceneIndex+1]]=[ordem[sceneIndex+1],ordem[sceneIndex]];
+  else if(acao==='duplicar')ordem.splice(sceneIndex+1,0,sceneIndex);
+  else if(acao==='excluir')ordem.splice(sceneIndex,1);
+  else return;
+  video.cenas=ordem.map((origem,pos)=>{
+   const duplicada=acao==='duplicar'&&pos===sceneIndex+1;
+   const cena=duplicada?{...cenasOriginais[origem]}:cenasOriginais[origem];
+   cena.numero=pos+1;return cena;
+  });
+  for(let j=0;j<cenasOriginais.length;j++)delete projetoLocal.imagens[videoIndex+'-'+j];
+  ordem.forEach((origem,pos)=>{if(imagensOriginais[origem])projetoLocal.imagens[videoIndex+'-'+pos]=imagensOriginais[origem];});
+  clearTimeout(salvamentoPendente);
+  delete projetoLocal.audios[videoIndex];delete projetoLocal.segments[videoIndex];
+  if(card){card.audioBlob=null;card.captionSegments=[];invalidarVideoMontado(card);}
+  await renderizarVideos(projetoLocal.data,true);
+  const mensagens={subir:'Cena movida para cima.',descer:'Cena movida para baixo.',duplicar:'Cena duplicada.',excluir:'Cena excluída.'};
+  status.textContent=mensagens[acao]+' Gere novamente a narração para atualizar o vídeo.';status.classList.remove('hidden');
+ }catch(e){status.textContent='Não foi possível alterar a cena: '+(e.message||'erro inesperado');status.classList.remove('hidden');}
+}
 async function renderizarVideos(data,restaurando=false){
  const area=document.getElementById('resultados'),status=document.getElementById('status');area.innerHTML='';
  if(restaurando&&data.modo&&configuracoes[data.modo]){modoAtual=data.modo;document.querySelectorAll('.mode').forEach(botao=>botao.classList.toggle('selected',botao.dataset.mode===modoAtual));}
@@ -639,6 +670,11 @@ async function renderizarVideos(data,restaurando=false){
    if(Array.isArray(v.cenas))v.cenas.forEach((c,j)=>{
     const cena=document.createElement('section');cena.className='video';
     const tituloCena=document.createElement('h4');tituloCena.textContent='CENA '+c.numero+' — '+c.duracao_segundos+'s';cena.append(tituloCena);
+    const acoesCena=document.createElement('div');acoesCena.style.display='flex';acoesCena.style.flexWrap='wrap';acoesCena.style.gap='7px';acoesCena.style.margin='8px 0 12px';
+    [['↑ Mover para cima','subir',j===0],['↓ Mover para baixo','descer',j===v.cenas.length-1],['Duplicar cena','duplicar',false],['Excluir cena','excluir',v.cenas.length<=1]].forEach(([rotulo,acao,desabilitado])=>{
+     const botao=document.createElement('button');botao.className='secondary';botao.textContent=rotulo;botao.disabled=desabilitado;botao.setAttribute('aria-label',rotulo+' '+c.numero);botao.onclick=()=>alterarCenasProjeto(i,card,acao,j);acoesCena.append(botao);
+    });
+    cena.append(acoesCena);
     const campos=[['NARRAÇÃO','narracao'],['IMAGEM / VÍDEO','visual'],['TEXTO NA TELA','texto_na_tela'],['ÁUDIO','audio']];
     campos.forEach(([nome,chave])=>{
      adicionarCampoEditavel(cena,nome,c,chave,()=>{
