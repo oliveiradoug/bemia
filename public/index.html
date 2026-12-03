@@ -112,11 +112,11 @@ function iniciarNarracao(item){
  item.id=++narradorId;
  item.button.textContent='Gerando narração...';
  item.status.textContent='Transformando o roteiro em áudio. Isso pode levar alguns instantes.';
- narradorWorker.postMessage({type:'speak',id:item.id,text:item.text,voice:item.voice==='feminina'?0:1,speed:1});
+ narradorWorker.postMessage({type:'speak',id:item.id,text:item.text,scenes:item.sceneTexts,voice:item.voice==='feminina'?0:1,speed:1});
 }
 function prepararNarrador(){
  if(narradorWorker)return;
- narradorWorker=new Worker('/tts-worker.js');
+ narradorWorker=new Worker('/tts-worker.js?v=2');
  narradorWorker.onmessage=async({data})=>{
   if(data.type==='status'&&narradorAtivo){
    narradorAtivo.status.textContent=data.text+(data.progress==null?'':' — '+Math.round(data.progress*100)+'%');
@@ -135,7 +135,10 @@ function prepararNarrador(){
    item.audio.hidden=false;
    const card=item.button.closest('.video');
    card.audioBlob=item.blob;
-   projetoLocal.audios[Number(card.dataset.videoIndex)]=item.blob;
+   card.captionSegments=data.segments||[];
+   const videoIndex=Number(card.dataset.videoIndex);
+   projetoLocal.audios[videoIndex]=item.blob;
+   projetoLocal.segments[videoIndex]=card.captionSegments;
    await salvarProjetoLocal();
    item.status.textContent='Narração pronta e salva neste navegador! Você já pode ouvir o áudio.';
    item.button.disabled=false;
@@ -383,11 +386,11 @@ const BEMIA_DB='bemia-local-v1';
 function abrirBancoBemIA(){return new Promise((resolve,reject)=>{const req=indexedDB.open(BEMIA_DB,1);req.onupgradeneeded=()=>req.result.createObjectStore('dados');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function lerProjetoLocal(){const db=await abrirBancoBemIA();return new Promise((resolve,reject)=>{const tx=db.transaction('dados','readonly');const req=tx.objectStore('dados').get('projeto');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});}
 async function gravarProjetoLocal(projeto){try{const db=await abrirBancoBemIA();await new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite');tx.objectStore('dados').put(projeto,'projeto');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch(e){console.warn('Falha ao salvar localmente:',e);}}
-let projetoLocal={data:null,imagens:{},audios:{},videos:{}};
+let projetoLocal={data:null,imagens:{},audios:{},videos:{},segments:{}};
 async function salvarProjetoLocal(){await gravarProjetoLocal(projetoLocal);}
 async function renderizarVideos(data,restaurando=false){
  const area=document.getElementById('resultados'),status=document.getElementById('status');area.innerHTML='';
- if(!restaurando)projetoLocal={data,imagens:{},audios:{},videos:{}};else projetoLocal.data=data;
+ if(!restaurando)projetoLocal={data,imagens:{},audios:{},videos:{},segments:{}};else{projetoLocal.data=data;projetoLocal.segments=projetoLocal.segments||{};}
  await salvarProjetoLocal();
  (data.videos||[]).forEach((v,i)=>{
    const card=document.createElement('article');card.className='video';card.dataset.videoIndex=i;
@@ -407,7 +410,7 @@ async function renderizarVideos(data,restaurando=false){
     const ttsStatus=document.createElement('p');ttsStatus.style.margin='9px 0';ttsStatus.textContent='A voz escolhida acima será usada em todas as cenas deste vídeo.';
     const ttsAudio=document.createElement('audio');ttsAudio.controls=true;ttsAudio.hidden=true;ttsAudio.style.width='100%';
     const textoNarracao=v.cenas.map(c=>c.narracao||'').filter(t=>t.trim()).join('\n\n');
-    const item={button:ttsButton,status:ttsStatus,audio:ttsAudio,text:textoNarracao,voice:voiceSelect.value,url:null,id:null,blob:null};
+    const item={button:ttsButton,status:ttsStatus,audio:ttsAudio,text:textoNarracao,sceneTexts:v.cenas.map(c=>c.narracao||''),voice:voiceSelect.value,url:null,id:null,blob:null};
     itemNarracao=item;
     ttsButton.onclick=()=>{
      if(narradorAtivo)return;
@@ -521,7 +524,7 @@ async function renderizarVideos(data,restaurando=false){
    const salvo=projetoLocal.imagens[i+'-'+j],alvo=cenas[j].querySelector('.image-result');
    if(salvo&&alvo&&!alvo.querySelector('img')){const img=document.createElement('img');img.src=salvo;img.alt='Imagem recuperada';alvo.append(img);const p=document.createElement('p');p.className='image-status';p.textContent='Imagem recuperada do salvamento local.';alvo.append(p);}
   }
-  if(projetoLocal.audios[i]){card.audioBlob=projetoLocal.audios[i];const audio=card.querySelector('audio');if(audio){audio.src=URL.createObjectURL(card.audioBlob);audio.hidden=false;}const st=audio?.previousElementSibling;if(st)st.textContent='Narração recuperada do salvamento local.';}
+  if(projetoLocal.audios[i]){card.audioBlob=projetoLocal.audios[i];card.captionSegments=projetoLocal.segments?.[i]||[];const audio=card.querySelector('audio');if(audio){audio.src=URL.createObjectURL(card.audioBlob);audio.hidden=false;}const st=audio?.previousElementSibling;if(st)st.textContent='Narração recuperada do salvamento local.';}
   if(projetoLocal.videos[i]){card.videoBlob=projetoLocal.videos[i];card.videoURL=URL.createObjectURL(card.videoBlob);const preview=card.querySelector('video');if(preview){preview.src=card.videoURL;preview.hidden=false;}const dl=[...card.querySelectorAll('a')].find(x=>x.textContent.includes('Baixar vídeo MP4'));if(dl){dl.href=card.videoURL;dl.download='video-bemia.mp4';dl.hidden=false;}const drive=[...card.querySelectorAll('button')].find(x=>x.textContent==='Salvar no Google Drive');if(drive)drive.disabled=false;}
  }
  status.textContent='Projeto recuperado! Os arquivos salvos estão disponíveis sem gerar novamente.';
