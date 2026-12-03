@@ -19,6 +19,29 @@ app.get("/api/config", (req, res) => {
   res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || "" });
 });
 
+// Disponibiliza o worker ESM do FFmpeg na mesma origem da BEM.IA.
+// Isso evita que o navegador bloqueie a criação de um Worker vindo do CDN.
+app.get("/ffmpeg-assets/:arquivo", async (req, res) => {
+  const arquivosPermitidos = new Set(["worker.js", "const.js", "errors.js"]);
+  const arquivo = req.params.arquivo;
+  if (!arquivosPermitidos.has(arquivo)) {
+    return res.status(404).send("Arquivo não encontrado.");
+  }
+  try {
+    const origem = "https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/";
+    const resposta = await fetch(origem + arquivo);
+    if (!resposta.ok) {
+      return res.status(502).send("Não foi possível obter o componente do FFmpeg.");
+    }
+    res.set("Content-Type", "text/javascript; charset=utf-8");
+    res.set("Cache-Control", "public, max-age=86400");
+    res.send(await resposta.text());
+  } catch (erro) {
+    console.error("Erro ao carregar componente FFmpeg:", erro);
+    res.status(502).send("Falha ao carregar o componente do FFmpeg.");
+  }
+});
+
 const MODOS = {
   solidario: {
     nome: "solidário",
