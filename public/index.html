@@ -1,25 +1,29 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BEM.IA — Gerador de conteúdo</title>
+<title>BEM.IA — Criador de vídeos</title>
 <style>
 :root{font-family:Arial,sans-serif;color:#202522;background:#f3f6f4}
 *{box-sizing:border-box}
-body{margin:0;padding:22px}
-main{max-width:760px;margin:24px auto;background:#fff;padding:26px;border-radius:16px;box-shadow:0 4px 20px #183b2b12}
-h1{color:#176b4d;margin:0 0 8px}
+body{margin:0;padding:18px}
+main{max-width:820px;margin:20px auto;background:#fff;padding:26px;border-radius:18px;box-shadow:0 4px 20px #183b2b12}
+h1{color:#176b4d;margin:0 0 8px;font-size:32px}
 p{line-height:1.5}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}
+.mode{border:2px solid #d8e2dc;background:#fff;color:#202522;text-align:left;padding:16px;border-radius:12px;cursor:pointer}
+.mode strong{display:block;font-size:16px;margin-bottom:6px;color:#176b4d}
+.mode span{font-size:13px;line-height:1.4;font-weight:normal}
+.mode.selected{border-color:#176b4d;background:#edf5f0;box-shadow:0 0 0 2px #176b4d20}
 label{display:block;font-weight:bold;margin:18px 0 7px}
 input,textarea{width:100%;padding:12px;border:1px solid #bdc9c2;border-radius:8px;font:inherit}
 textarea{min-height:95px;resize:vertical}
-button{border:0;border-radius:9px;padding:13px 18px;background:#176b4d;color:white;font-size:16px;font-weight:bold;cursor:pointer}
+button.primary{border:0;border-radius:9px;padding:13px 18px;background:#176b4d;color:white;font-size:16px;font-weight:bold;cursor:pointer}
 button:disabled{opacity:.6;cursor:wait}
-.secondary{background:#e7f0eb;color:#17563e}
+.secondary{border:0;border-radius:9px;padding:10px 14px;background:#e7f0eb;color:#17563e;font-weight:bold;cursor:pointer}
 .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
-.status{margin-top:16px;padding:12px;border-radius:8px;background:#edf5f0}
+.status{margin-top:16px;padding:12px;border-radius:8px;background:#edf5f0;line-height:1.5}
 .video{border:1px solid #d8e2dc;border-radius:12px;padding:16px;margin-top:16px}
 .video h3{margin-top:0;color:#176b4d}
 .video pre{white-space:pre-wrap;font:inherit;line-height:1.5}
@@ -28,33 +32,66 @@ small{color:#59665f}
 .image-result{margin-top:14px}
 .image-result img{display:block;width:100%;max-width:420px;height:auto;border-radius:12px;border:1px solid #d8e2dc}
 .image-status{margin-top:10px;padding:10px;background:#edf5f0;border-radius:8px;line-height:1.5}
+@media(max-width:520px){body{padding:8px}main{padding:18px}.modes{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
 <h1>BEM.IA</h1>
-<p>Vamos preparar seus vídeos para a BEM.IA.</p>
+<p>O que vamos criar hoje? Escolha o tipo de vídeo e a BEM.IA prepara os roteiros e as cenas.</p>
 
-<label for="tema">Tema do vídeo</label>
-<input id="tema" value="Solidariedade no Natal" maxlength="180" placeholder="Ex.: Solidariedade no Natal">
+<section class="modes" aria-label="Modalidades de vídeo">
+<button type="button" class="mode selected" data-mode="solidario" onclick="selecionarModo('solidario')">
+<strong>💚 Vídeos solidários</strong><span>Campanhas, famílias vulneráveis, inclusão, autismo e TDAH.</span>
+</button>
+<button type="button" class="mode" data-mode="motivacional" onclick="selecionarModo('motivacional')">
+<strong>✨ Vídeos motivacionais</strong><span>Superação, coragem, autoestima, disciplina e esperança.</span>
+</button>
+<button type="button" class="mode" data-mode="religioso" onclick="selecionarModo('religioso')">
+<strong>🙏 Vídeos religiosos</strong><span>Mensagens de Deus, fé, oração, Bíblia e reflexão.</span>
+</button>
+<button type="button" class="mode" data-mode="comercial" onclick="selecionarModo('comercial')">
+<strong>📣 Vídeos comerciais</strong><span>Anúncios para pequenos negócios, produtos e serviços.</span>
+</button>
+</section>
+
+<label for="tema" id="temaLabel">Qual será o tema do vídeo?</label>
+<input id="tema" value="Solidariedade no Natal" maxlength="180" placeholder="Ex.: Uma corrente de solidariedade">
 
 <label for="quantidade">Quantidade de vídeos</label>
 <input id="quantidade" type="number" min="1" max="10" value="1">
 
-<label for="orientacao">Orientações adicionais (opcional)</label>
-<textarea id="orientacao" placeholder="Ex.: tom acolhedor, história realista, chamada para ajudar..."></textarea>
+<label for="orientacao" id="orientacaoLabel">Detalhes e orientações (opcional)</label>
+<textarea id="orientacao" placeholder="Conte o que gostaria de transmitir, o público e algum detalhe importante..."></textarea>
 
 <div class="actions">
-<button id="criar" onclick="criar()">Criar roteiros</button>
+<button class="primary" id="criar" onclick="criar()">Criar roteiros</button>
 </div>
 
-<div id="status" class="status hidden" role="status"></div>
+<div id="status" class="status hidden" role="status" aria-live="polite"></div>
 <section id="resultados"></section>
 
-<p><small>Esta versão gera roteiros e permite gerar imagens para cada cena. Ela ainda não cria o arquivo de vídeo nem publica automaticamente. A chave da IA fica no servidor, nunca nesta página.</small></p>
+<p><small>Esta etapa gera roteiros e permite solicitar imagens para cada cena. A criação do MP4 completo e a publicação automática serão etapas posteriores. A chave da IA permanece protegida no servidor.</small></p>
 </main>
 
 <script>
+let modoAtual='solidario';
+const configuracoes={
+ solidario:{tema:'Solidariedade no Natal',placeholder:'Ex.: Uma campanha para ajudar uma família',orientacao:'Detalhes e orientações (opcional)',dica:'Conte a causa, o público e como deseja incentivar a solidariedade. Não apresente histórias fictícias como reais.'},
+ motivacional:{tema:'Não desista dos seus sonhos',placeholder:'Ex.: Recomeçar mesmo depois de um dia difícil',orientacao:'Mensagem que deseja transmitir (opcional)',dica:'Conte a emoção, o público e a mensagem que deve ficar no final.'},
+ religioso:{tema:'A presença de Deus nos momentos difíceis',placeholder:'Ex.: Uma mensagem de fé e esperança',orientacao:'Direção da mensagem (opcional)',dica:'Pode indicar passagem bíblica, oração, tema de reflexão ou estilo da mensagem.'},
+ comercial:{tema:'Divulgar uma lanchonete',placeholder:'Ex.: Combo de hambúrguer com entrega',orientacao:'Informações do negócio (opcional)',dica:'Informe nome do negócio, produtos, preços, localização, diferenciais e contato. Só inclua ofertas e dados que você confirmar.'}
+};
+function selecionarModo(modo){
+ modoAtual=modo;
+ document.querySelectorAll('.mode').forEach(botao=>botao.classList.toggle('selected',botao.dataset.mode===modo));
+ const cfg=configuracoes[modo];
+ document.getElementById('tema').value=cfg.tema;
+ document.getElementById('tema').placeholder=cfg.placeholder;
+ document.getElementById('temaLabel').textContent=modo==='comercial'?'O que vamos divulgar?':'Qual será o tema do vídeo?';
+ document.getElementById('orientacaoLabel').textContent=cfg.orientacao;
+ document.getElementById('orientacao').placeholder=cfg.dica;
+}
 async function criar(){
  const tema=document.getElementById('tema').value.trim();
  const quantidade=Number(document.getElementById('quantidade').value);
@@ -62,181 +99,58 @@ async function criar(){
  const btn=document.getElementById('criar');
  const status=document.getElementById('status');
  const area=document.getElementById('resultados');
-
- if(!tema || !Number.isInteger(quantidade) || quantidade<1 || quantidade>10){
+ if(!tema||!Number.isInteger(quantidade)||quantidade<1||quantidade>10){
   status.textContent='Informe um tema e uma quantidade entre 1 e 10.';
-  status.classList.remove('hidden');
-  return;
+  status.classList.remove('hidden');return;
  }
-
- btn.disabled=true;
- btn.textContent='Criando...';
- status.textContent='Enviando o pedido para a IA...';
- status.classList.remove('hidden');
- area.innerHTML='';
-
+ btn.disabled=true;btn.textContent='Criando...';
+ status.textContent='Preparando seus roteiros...';status.classList.remove('hidden');area.innerHTML='';
  try{
-  const r=await fetch('/api/roteiros',{
-   method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({tema,quantidade,orientacao})
-  });
-
+  const r=await fetch('/api/roteiros',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tema,quantidade,orientacao,modo:modoAtual})});
   const data=await r.json();
-  if(!r.ok) throw new Error(data.error || 'Não foi possível gerar os roteiros.');
-
+  if(!r.ok)throw new Error(data.error||'Não foi possível gerar os roteiros.');
   (data.videos||[]).forEach((v,i)=>{
-   const card=document.createElement('article');
-   card.className='video';
-
-   const title=document.createElement('h3');
-   title.textContent=`Vídeo ${i+1} — ${v.titulo||'Roteiro'}`;
-   card.append(title);
-
+   const card=document.createElement('article');card.className='video';
+   const title=document.createElement('h3');title.textContent='Vídeo '+(i+1)+' — '+(v.titulo||'Roteiro');card.append(title);
    function adicionarBloco(nome,conteudo){
     if(!conteudo)return;
-
-    const subtitulo=document.createElement('h4');
-    subtitulo.textContent=nome;
-
-    const texto=document.createElement('pre');
-    texto.textContent=conteudo;
-
-    const copiar=document.createElement('button');
-    copiar.className='secondary';
-    copiar.textContent='Copiar '+nome;
-    copiar.onclick=()=>{
-     navigator.clipboard.writeText(conteudo);
-     copiar.textContent='Copiado!';
-    };
-
+    const subtitulo=document.createElement('h4');subtitulo.textContent=nome;
+    const texto=document.createElement('pre');texto.textContent=conteudo;
+    const copiar=document.createElement('button');copiar.className='secondary';copiar.textContent='Copiar '+nome;
+    copiar.onclick=()=>{navigator.clipboard.writeText(conteudo);copiar.textContent='Copiado!';};
     card.append(subtitulo,texto,copiar);
    }
-
    adicionarBloco('ROTEIRO',v.roteiro);
-
-   if(Array.isArray(v.cenas)){
-    v.cenas.forEach(c=>{
-     const cena=document.createElement('section');
-     cena.className='video';
-
-     const tituloCena=document.createElement('h4');
-     tituloCena.textContent=`CENA ${c.numero} — ${c.duracao_segundos}s`;
-     cena.append(tituloCena);
-
-     const campos=[
-      ['NARRAÇÃO',c.narracao],
-      ['IMAGEM / VÍDEO',c.visual],
-      ['TEXTO NA TELA',c.texto_na_tela],
-      ['ÁUDIO',c.audio]
-     ];
-
-     campos.forEach(([nome,valor])=>{
-      if(!valor)return;
-
-      const subtitulo=document.createElement('strong');
-      subtitulo.textContent=nome;
-
-      const texto=document.createElement('pre');
-      texto.textContent=valor;
-
-      cena.append(subtitulo,texto);
-     });
-
-     const copiarCena=document.createElement('button');
-     copiarCena.className='secondary';
-     copiarCena.textContent='Copiar cena';
-     copiarCena.onclick=()=>{
-      navigator.clipboard.writeText(
-       campos.filter(x=>x[1]).map(x=>x[0]+'\n'+x[1]).join('\n\n')
-      );
-      copiarCena.textContent='Cena copiada!';
-     };
-
-     cena.append(copiarCena);
-
-     // Área de geração e exibição da imagem
-     const gerarImagem=document.createElement('button');
-     gerarImagem.textContent='Gerar imagem desta cena';
-     gerarImagem.style.marginTop='14px';
-
-     const resultadoImagem=document.createElement('div');
-     resultadoImagem.className='image-result';
-
-     gerarImagem.onclick=async()=>{
-      if(!c.visual || !c.visual.trim()){
-       resultadoImagem.textContent='Esta cena não possui descrição visual.';
-       return;
-      }
-
-      gerarImagem.disabled=true;
-      gerarImagem.textContent='Gerando imagem...';
-      resultadoImagem.innerHTML='';
-
-      const aviso=document.createElement('div');
-      aviso.className='image-status';
-      aviso.textContent='A IA está criando a imagem. Aguarde...';
-      resultadoImagem.append(aviso);
-
-      try{
-       const resposta=await fetch('/api/imagem',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({visual:c.visual})
-       });
-
-       const dados=await resposta.json();
-
-       if(!resposta.ok){
-        throw new Error(dados.error || 'Não foi possível gerar a imagem.');
-       }
-
-       if(!dados.imagem){
-        throw new Error('O servidor não retornou a imagem.');
-       }
-
-       resultadoImagem.innerHTML='';
-
-       const imagem=document.createElement('img');
-       imagem.src=dados.imagem;
-       imagem.alt=`Imagem gerada para a cena ${c.numero}`;
-       resultadoImagem.append(imagem);
-
-       const sucesso=document.createElement('p');
-       sucesso.className='image-status';
-       sucesso.textContent='Imagem gerada com sucesso!';
-       resultadoImagem.append(sucesso);
-
-       gerarImagem.textContent='Gerar outra imagem';
-      }catch(erro){
-       aviso.textContent='Erro: '+erro.message;
-       gerarImagem.textContent='Tentar novamente';
-      }finally{
-       gerarImagem.disabled=false;
-      }
-     };
-
-     cena.append(gerarImagem,resultadoImagem);
-     card.append(cena);
-    });
-   }
-
-   adicionarBloco('MÚSICA',v.musica);
-   adicionarBloco('EDIÇÃO NO CAPCUT',v.edicao);
-   adicionarBloco('PROMPT DE PRODUÇÃO',v.prompt);
-
-   area.append(card);
+   if(Array.isArray(v.cenas))v.cenas.forEach(c=>{
+    const cena=document.createElement('section');cena.className='video';
+    const tituloCena=document.createElement('h4');tituloCena.textContent='CENA '+c.numero+' — '+c.duracao_segundos+'s';cena.append(tituloCena);
+    const campos=[['NARRAÇÃO',c.narracao],['IMAGEM / VÍDEO',c.visual],['TEXTO NA TELA',c.texto_na_tela],['ÁUDIO',c.audio]];
+    campos.forEach(([nome,valor])=>{if(!valor)return;const subtitulo=document.createElement('strong');subtitulo.textContent=nome;const texto=document.createElement('pre');texto.textContent=valor;cena.append(subtitulo,texto);});
+    const copiarCena=document.createElement('button');copiarCena.className='secondary';copiarCena.textContent='Copiar cena';
+    copiarCena.onclick=()=>{navigator.clipboard.writeText(campos.filter(x=>x[1]).map(x=>x[0]+'\n'+x[1]).join('\n\n'));copiarCena.textContent='Cena copiada!';};
+    cena.append(copiarCena);
+    const gerarImagem=document.createElement('button');gerarImagem.className='secondary';gerarImagem.textContent='Gerar imagem desta cena';gerarImagem.style.marginTop='14px';
+    const resultadoImagem=document.createElement('div');resultadoImagem.className='image-result';
+    gerarImagem.onclick=async()=>{
+     if(!c.visual||!c.visual.trim()){resultadoImagem.textContent='Esta cena não possui descrição visual.';return;}
+     gerarImagem.disabled=true;gerarImagem.textContent='Gerando imagem...';resultadoImagem.innerHTML='';
+     const aviso=document.createElement('div');aviso.className='image-status';aviso.textContent='Aguarde enquanto a imagem é solicitada...';resultadoImagem.append(aviso);
+     try{
+      const resposta=await fetch('/api/imagem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visual:c.visual,modo:modoAtual})});
+      const dados=await resposta.json();if(!resposta.ok)throw new Error(dados.error||'Não foi possível gerar a imagem.');
+      if(!dados.imagem)throw new Error('O servidor não retornou a imagem.');
+      resultadoImagem.innerHTML='';const imagem=document.createElement('img');imagem.src=dados.imagem;imagem.alt='Imagem gerada para a cena '+c.numero;resultadoImagem.append(imagem);
+      const sucesso=document.createElement('p');sucesso.className='image-status';sucesso.textContent='Imagem gerada com sucesso!';resultadoImagem.append(sucesso);gerarImagem.textContent='Gerar outra imagem';
+     }catch(erro){aviso.textContent='Erro: '+erro.message;gerarImagem.textContent='Tentar novamente';}
+     finally{gerarImagem.disabled=false;}
+    };
+    cena.append(gerarImagem,resultadoImagem);card.append(cena);
+   });
+   adicionarBloco('MÚSICA',v.musica);adicionarBloco('EDIÇÃO',v.edicao);adicionarBloco('PROMPT DE PRODUÇÃO',v.prompt);area.append(card);
   });
-
-  status.textContent=`Pronto: ${data.videos.length} roteiro(s) gerado(s). Revise antes de produzir.`;
- }catch(e){
-  status.textContent=e.message.includes('Failed to fetch')
-   ?'Não foi possível acessar o servidor. Confira se ele está iniciado e tente novamente.'
-   :e.message;
- }finally{
-  btn.disabled=false;
-  btn.textContent='Criar roteiros';
- }
+  status.textContent='Pronto: '+(data.videos||[]).length+' roteiro(s) gerado(s). Revise as informações antes de produzir.';
+ }catch(e){status.textContent=e.message.includes('Failed to fetch')?'Não foi possível acessar o servidor. Tente novamente em instantes.':e.message;}
+ finally{btn.disabled=false;btn.textContent='Criar roteiros';}
 }
 </script>
 </body>
