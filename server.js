@@ -31,18 +31,56 @@ const response = await client.models.generateContent({
   contents: `Tema: ${tema.trim()}
 Quantidade: ${quantidade}
 Orientações adicionais: ${orientacao}
-Retorne somente JSON válido no formato:
-{"videos":[{"titulo":"...","roteiro":"...","prompt":"..."}]}
-Gere exatamente ${quantidade} vídeos diferentes.`,
+
+Retorne somente JSON válido neste formato:
+{
+  "videos": [
+    {
+      "titulo": "Título do vídeo",
+      "roteiro": "Resumo e sequência completa da história",
+      "cenas": [
+        {
+          "numero": 1,
+          "duracao_segundos": 5,
+          "narracao": "Texto exato da narração",
+          "visual": "Descrição detalhada da imagem ou vídeo da cena",
+          "texto_na_tela": "Frase que aparecerá na tela",
+          "audio": "Música ou efeito sonoro sugerido"
+        }
+      ],
+      "musica": "Sugestão de trilha sonora",
+      "edicao": "Orientações para montagem no CapCut",
+      "prompt": "Descrição geral da produção em formato vertical 9:16"
+    }
+  ]
+}
+
+Gere exatamente ${quantidade} vídeos diferentes.
+Cada vídeo deve ter de 4 a 6 cenas, com duração total aproximada de 30 a 45 segundos.`,
   config: {
-    systemInstruction: `Você é roteirista da BEM.IA, projeto brasileiro de solidariedade.
+    systemInstruction: `Você é roteirista e produtor audiovisual da BEM.IA, projeto brasileiro de solidariedade.
+
 Crie conteúdo em português brasileiro, humano, respeitoso e não sensacionalista.
+
 Não invente histórias reais, nomes, estatísticas, campanhas ou pedidos de doação verificáveis.
 Se usar uma situação fictícia, deixe claro que é uma dramatização.
-Cada vídeo deve ter abordagem distinta, gancho inicial, narração simples, sugestões de cenas,
-texto curto na tela e chamada final ética. Os prompts devem ser úteis para produção vertical 9:16.`,
+
+Cada vídeo precisa ter:
+- Gancho inicial que desperte interesse.
+- Cenas organizadas e numeradas.
+- Narração simples e natural.
+- Descrição visual específica para cada cena.
+- Textos curtos na tela.
+- Sugestões de áudio.
+- Orientações de edição para CapCut.
+- Chamada final ética.
+
+Os vídeos devem ser pensados para TikTok, Shorts e Reels, em formato vertical 9:16.
+
+Retorne somente JSON válido, sem explicações fora do JSON.`,
     responseMimeType: "application/json"
   }
+});
 });
 
 let raw = response.text || "";
