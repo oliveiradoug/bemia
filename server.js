@@ -17,7 +17,7 @@ app.use(express.static(path.join(__dirname, "public")));
 app.post("/api/roteiros", async (req, res) => {
   try {
     if (!client) return res.status(503).json({
-      error: "Servidor sem OPENAI_API_KEY. Configure a chave no arquivo .env e reinicie."
+      error: "Servidor sem GEMINI_API_KEY. Configure a chave no Render e reinicie."
     });
     const { tema, quantidade, orientacao = "" } = req.body || {};
     if (typeof tema !== "string" || !tema.trim() ||
@@ -27,7 +27,7 @@ app.post("/api/roteiros", async (req, res) => {
 
 
 const response = await client.models.generateContent({
-  model: process.env.GEMINI_MODEL || "gemini-3-flash-preview",
+  model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
   contents: `Tema: ${tema.trim()}
 Quantidade: ${quantidade}
 Orientações adicionais: ${orientacao}
