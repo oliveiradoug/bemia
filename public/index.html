@@ -69,6 +69,14 @@ small{color:#59665f}
 <button class="primary" id="criar" onclick="criar()">Criar roteiros</button>
 </div>
 
+<section id="projetos-area" class="status" aria-label="Projetos salvos" style="margin-top:14px">
+<label for="projetos-salvos" style="margin:0 0 7px">Meus projetos</label>
+<select id="projetos-salvos" style="width:100%;padding:12px;border:1px solid #bdc9c2;border-radius:8px;font:inherit" disabled>
+<option value="">Nenhum projeto salvo ainda</option>
+</select>
+<small style="display:block;margin-top:7px">Os projetos ficam salvos somente neste navegador.</small>
+</section>
+
 <div id="status" class="status hidden" role="status" aria-live="polite"></div>
 <section id="resultados"></section>
 
@@ -431,10 +439,48 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
 
 const BEMIA_DB='bemia-local-v1';
 function abrirBancoBemIA(){return new Promise((resolve,reject)=>{const req=indexedDB.open(BEMIA_DB,1);req.onupgradeneeded=()=>req.result.createObjectStore('dados');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
-async function lerProjetoLocal(){const db=await abrirBancoBemIA();return new Promise((resolve,reject)=>{const tx=db.transaction('dados','readonly');const req=tx.objectStore('dados').get('projeto');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});}
-async function gravarProjetoLocal(projeto){try{const db=await abrirBancoBemIA();await new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite');tx.objectStore('dados').put(projeto,'projeto');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch(e){console.warn('Falha ao salvar localmente:',e);}}
+function lerChaveProjeto(chave){return abrirBancoBemIA().then(db=>new Promise((resolve,reject)=>{const tx=db.transaction('dados','readonly'),req=tx.objectStore('dados').get(chave);req.onsuccess=()=>resolve(req.result??null);req.onerror=()=>reject(req.error);}));}
+function removerChaveProjeto(chave){return abrirBancoBemIA().then(db=>new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite');tx.objectStore('dados').delete(chave);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);}));}
+function listarProjetosLocais(){return lerChaveProjeto('lista-projetos').then(lista=>Array.isArray(lista)?lista:[]);}
+function atualizarSeletorProjetos(lista,selecionado=projetoLocal?.id){
+ const seletor=document.getElementById('projetos-salvos');if(!seletor)return;
+ seletor.replaceChildren();
+ if(!lista.length){const opcao=document.createElement('option');opcao.value='';opcao.textContent='Nenhum projeto salvo ainda';seletor.append(opcao);seletor.disabled=true;return;}
+ lista.sort((a,b)=>(b.atualizadoEm||0)-(a.atualizadoEm||0)).forEach(item=>{const opcao=document.createElement('option');opcao.value=item.id;const data=item.criadoEm?new Date(item.criadoEm).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';opcao.textContent=(item.nome||'Projeto sem título')+(data?' · '+data:'');seletor.append(opcao);});
+ seletor.disabled=false;if(selecionado)seletor.value=selecionado;
+}
+async function lerProjetoLocal(){
+ let lista=await listarProjetosLocais(),ativo=await lerChaveProjeto('projeto-ativo'),projeto=null;
+ if(!lista.length){
+  const legado=await lerChaveProjeto('projeto');
+  if(legado?.data){legado.id=legado.id||('projeto-'+Date.now());legado.nome=legado.nome||legado.data.tema||legado.data.videos?.[0]?.titulo||'Projeto recuperado';legado.atualizadoEm=Date.now();const migrado=await gravarProjetoLocal(legado);if(migrado)await removerChaveProjeto('projeto');lista=await listarProjetosLocais();ativo=legado.id;}
+ }
+ if(ativo)projeto=await lerChaveProjeto('projeto:'+ativo);
+ if(!projeto&&lista.length){projeto=await lerChaveProjeto('projeto:'+lista[0].id);ativo=projeto?.id||lista[0].id;}
+ atualizarSeletorProjetos(lista,ativo);
+ return projeto;
+}
+async function gravarProjetoLocal(projeto){
+ try{
+  const db=await abrirBancoBemIA();
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction('dados','readwrite'),store=tx.objectStore('dados'),req=store.get('lista-projetos');
+   req.onsuccess=()=>{const lista=Array.isArray(req.result)?req.result:[],agora=Date.now();projeto.atualizadoEm=agora;const pos=lista.findIndex(x=>x.id===projeto.id),item={id:projeto.id,nome:projeto.nome||projeto.data?.tema||'Projeto sem título',criadoEm:pos<0?(projeto.criadoEm||agora):(lista[pos].criadoEm||agora),atualizadoEm:agora};projeto.criadoEm=item.criadoEm;if(pos<0)lista.push(item);else lista[pos]=item;store.put(projeto,'projeto:'+projeto.id);store.put(projeto.id,'projeto-ativo');store.put(lista,'lista-projetos');};
+   req.onerror=()=>reject(req.error);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+  });
+  atualizarSeletorProjetos(await listarProjetosLocais(),projeto.id);
+  return true;
+ }catch(e){console.warn('Falha ao salvar localmente:',e);return false;}
+}
 let projetoLocal={data:null,imagens:{},audios:{},videos:{},segments:{}};
-async function salvarProjetoLocal(){await gravarProjetoLocal(projetoLocal);}
+async function salvarProjetoLocal(){if(projetoLocal?.data&&projetoLocal.id)await gravarProjetoLocal(projetoLocal);}
+async function abrirProjetoSalvo(id){
+ if(!id||id===projetoLocal?.id)return;
+ await salvarProjetoLocal();
+ const salvo=await lerChaveProjeto('projeto:'+id);
+ if(!salvo?.data)return;
+ projetoLocal=salvo;await renderizarVideos(salvo.data,true);
+}
 let salvamentoPendente=null;
 function programarSalvamento(){clearTimeout(salvamentoPendente);salvamentoPendente=setTimeout(()=>salvarProjetoLocal(),350);}
 function invalidarVideoMontado(card){
@@ -458,7 +504,7 @@ function adicionarCampoEditavel(container,nome,objeto,chave,aoAlterar){
 async function renderizarVideos(data,restaurando=false){
  const area=document.getElementById('resultados'),status=document.getElementById('status');area.innerHTML='';
  if(restaurando&&data.modo&&configuracoes[data.modo]){modoAtual=data.modo;document.querySelectorAll('.mode').forEach(botao=>botao.classList.toggle('selected',botao.dataset.mode===modoAtual));}
- if(!restaurando)projetoLocal={data,imagens:{},audios:{},videos:{},segments:{}};else{projetoLocal.data=data;projetoLocal.segments=projetoLocal.segments||{};}
+ if(!restaurando)projetoLocal={id:'projeto-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),nome:data.tema||data.videos?.[0]?.titulo||'Novo projeto',data,imagens:{},audios:{},videos:{},segments:{}};else{projetoLocal.data=data;projetoLocal.segments=projetoLocal.segments||{};}
  await salvarProjetoLocal();
  (data.videos||[]).forEach((v,i)=>{
    const card=document.createElement('article');card.className='video';card.dataset.videoIndex=i;
@@ -616,7 +662,7 @@ async function renderizarVideos(data,restaurando=false){
   if(projetoLocal.audios[i]){card.audioBlob=projetoLocal.audios[i];card.captionSegments=projetoLocal.segments?.[i]||[];const audio=card.querySelector('audio');if(audio){audio.src=URL.createObjectURL(card.audioBlob);audio.hidden=false;}const st=audio?.previousElementSibling;if(st)st.textContent='Narração recuperada do salvamento local.';}
   if(projetoLocal.videos[i]){card.videoBlob=projetoLocal.videos[i];card.videoURL=URL.createObjectURL(card.videoBlob);const preview=card.querySelector('video');if(preview){preview.src=card.videoURL;preview.hidden=false;}const dl=[...card.querySelectorAll('a')].find(x=>x.textContent.includes('Baixar vídeo MP4'));if(dl){dl.href=card.videoURL;dl.download='video-bemia.mp4';dl.hidden=false;}const drive=[...card.querySelectorAll('button')].find(x=>x.textContent==='Salvar no Google Drive');if(drive)drive.disabled=false;}
  }
- status.textContent='Projeto recuperado! Os arquivos salvos estão disponíveis sem gerar novamente.';
+ status.textContent=restaurando?'Projeto recuperado! Os arquivos salvos estão disponíveis sem gerar novamente.':'Novo projeto salvo. Os projetos anteriores continuam disponíveis em “Meus projetos”.';
 }
 
 async function criar(){
@@ -630,19 +676,21 @@ async function criar(){
   status.textContent='Informe um tema e uma quantidade entre 1 e 10.';
   status.classList.remove('hidden');return;
  }
- if(projetoLocal?.data&&!confirm('Criar novos roteiros substituirá o projeto atualmente salvo neste navegador, incluindo imagens, narração e vídeos. Deseja continuar?'))return;
  btn.disabled=true;btn.textContent='Criando...';
  status.textContent='Preparando seus roteiros...';status.classList.remove('hidden');
  try{
   const r=await fetch('/api/roteiros',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tema,quantidade,orientacao,modo:modoAtual})});
   const data=await r.json();
   if(!r.ok)throw new Error(data.error||'Não foi possível gerar os roteiros.');
-  data.modo=modoAtual;
+  data.modo=modoAtual;data.tema=tema;
   await renderizarVideos(data);
  }catch(e){status.textContent=e.message.includes('Failed to fetch')?'Não foi possível acessar o servidor. Tente novamente em instantes.':e.message;}
  finally{btn.disabled=false;btn.textContent='Criar roteiros';}
 }
-document.addEventListener('DOMContentLoaded',async()=>{try{const salvo=await lerProjetoLocal();if(salvo&&salvo.data){projetoLocal=salvo;await renderizarVideos(salvo.data,true);}}catch(e){console.warn('Falha ao recuperar projeto:',e);}});
+document.addEventListener('DOMContentLoaded',async()=>{
+ document.getElementById('projetos-salvos').addEventListener('change',async(event)=>{try{await abrirProjetoSalvo(event.target.value);}catch(e){document.getElementById('status').textContent='Não foi possível abrir este projeto salvo. Tente novamente.';console.warn('Falha ao abrir projeto:',e);}});
+ try{const salvo=await lerProjetoLocal();if(salvo&&salvo.data){projetoLocal=salvo;await renderizarVideos(salvo.data,true);}}catch(e){console.warn('Falha ao recuperar projeto:',e);}
+});
 </script>
 </body>
 </html>
