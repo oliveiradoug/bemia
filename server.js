@@ -138,9 +138,12 @@ REGRAS GERAIS:
 
 app.post("/api/imagem", async (req, res) => {
   try {
-    if (!client) {
+    const cloudflareToken = process.env.CLOUDFLARE_API_TOKEN;
+    const cloudflareAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+
+    if (!cloudflareToken || !cloudflareAccountId) {
       return res.status(503).json({
-        error: "Servidor sem GEMINI_API_KEY. Configure a chave no Render."
+        error: "Falta configurar CLOUDFLARE_API_TOKEN e CLOUDFLARE_ACCOUNT_ID nas variáveis do Render."
       });
     }
 
@@ -153,37 +156,45 @@ app.post("/api/imagem", async (req, res) => {
       });
     }
 
-    const resultado = await client.interactions.create({
-      model: process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image",
-      input: `Crie uma imagem cinematográfica para um vídeo da BEM.IA na modalidade ${configuracao.nome}.
+    const prompt = `Create a high-quality cinematic photorealistic vertical portrait image, 9:16 composition, for a Brazilian social video in the ${configuracao.nome} category.
 
-Descrição da cena: ${visual.trim()}
+Scene: ${visual.trim()}
 
-Requisitos:
-- Formato vertical 9:16.
-- Aparência fotográfica realista e composição adequada para TikTok, Shorts e Reels.
-- Iluminação natural e cinematográfica.
-- Não inserir palavras, legendas, logotipos ou marcas d'água.
-- Retratar pessoas com dignidade e respeito.
-- Não criar marcas, preços ou informações comerciais legíveis.`,
-      response_format: {
-        type: "image",
-        aspect_ratio: "9:16"
+Requirements: natural cinematic lighting, clear subject, carefully composed portrait framing for a vertical phone video. Show people with dignity and respect. No text, captions, logos, watermarks, signs with readable words, prices or invented brand details.`;
+
+    const resposta = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${cloudflareAccountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+      {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${cloudflareToken}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 4 })
       }
-    });
+    );
 
-    const imagem = resultado.output_image;
-    if (!imagem || !imagem.data) {
-      throw new Error("O Google não retornou uma imagem.");
+    const dados = await resposta.json();
+
+    if (!resposta.ok || !dados.success || !dados.result?.image) {
+      const detalhe = (dados.errors || [])
+        .map(item => item.message || item.code || "Erro desconhecido")
+        .join("; ");
+      console.error("Erro Cloudflare Workers AI:", resposta.status, detalhe || dados);
+      return res.status(resposta.status === 429 ? 429 : 502).json({
+        error: detalhe
+          ? `A Cloudflare não conseguiu gerar a imagem: ${detalhe}`
+          : "A Cloudflare não conseguiu gerar a imagem. Confira o token, a conta e a disponibilidade do serviço."
+      });
     }
 
     res.json({
-      imagem: `data:${imagem.mime_type || "image/png"};base64,${imagem.data}`
+      imagem: `data:image/jpeg;base64,${dados.result.image}`
     });
   } catch (err) {
     console.error("Erro em /api/imagem:", err);
     res.status(500).json({
-      error: "Não foi possível gerar a imagem. Verifique a configuração da API."
+      error: "Falha ao comunicar com a Cloudflare Workers AI. Confira as configurações do servidor."
     });
   }
 });
