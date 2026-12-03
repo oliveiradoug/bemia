@@ -326,10 +326,19 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
  if(!Number.isFinite(audioDuration)||audioDuration<=0)throw new Error('Não foi possível identificar a duração da narração.');
  const imagens=controlesImagem.map(x=>x.resultado.querySelector('img'));
  if(imagens.some(x=>!x))throw new Error('Gere todas as imagens das cenas antes de montar o vídeo.');
- const pesos=controlesImagem.map(x=>Math.max(1,String(x.cena.narracao||'').trim().split(/\s+/).filter(Boolean).length));
- const somaPesos=pesos.reduce((a,b)=>a+b,0),duracoes=pesos.map(p=>audioDuration*p/somaPesos);
+ const segmentos=Array.isArray(card.captionSegments)?card.captionSegments:[];
+ const duracoesCenas=Array(controlesImagem.length).fill(0);
+ if(segmentos.length){
+  segmentos.forEach(seg=>{if(Number.isInteger(seg.sceneIndex)&&seg.sceneIndex>=0&&seg.sceneIndex<duracoesCenas.length)duracoesCenas[seg.sceneIndex]+=(seg.endSample-seg.startSample)/sampleRate;});
+ }else{
+  const pesos=controlesImagem.map(x=>Math.max(1,String(x.cena.narracao||'').trim().split(/\s+/).filter(Boolean).length));
+  const somaPesos=pesos.reduce((a,b)=>a+b,0);
+  for(let i=0;i<pesos.length;i++)duracoesCenas[i]=audioDuration*pesos[i]/somaPesos;
+ }
+ const somaCenas=duracoesCenas.reduce((a,b)=>a+b,0);
+ if(!somaCenas||duracoesCenas.some(d=>d<=0))throw new Error('A narração não possui marcações de tempo para todas as cenas. Gere a narração novamente para sincronizar as cenas.');
  const ffmpeg=await carregarFFmpeg(status),prefixo='bemia_'+Date.now(),lista=[],listaLegendas=[];
- status.textContent='Preparando imagens limpas e legendas em camada separada...';
+ status.textContent='Preparando imagens limpas e legendas sincronizadas frase por frase...';
  for(let i=0;i<imagens.length;i++){
   const imagem=imagens[i];
   if(!imagem.complete)await new Promise((resolve,reject)=>{imagem.onload=resolve;imagem.onerror=()=>reject(new Error('Uma imagem não carregou.'));});
@@ -341,20 +350,24 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
   if(!blobImagem)throw new Error('Não foi possível preparar uma das imagens.');
   const nome=prefixo+'_cena_'+i+'.jpg';
   await ffmpeg.writeFile(nome,new Uint8Array(await blobImagem.arrayBuffer()));
-  const canvasLegenda=document.createElement('canvas');canvasLegenda.width=1080;canvasLegenda.height=1920;
-  desenharLegenda(canvasLegenda.getContext('2d'),controlesImagem[i].cena.narracao||controlesImagem[i].cena.texto_na_tela||'');
-  const blobLegenda=await new Promise(resolve=>canvasLegenda.toBlob(resolve,'image/png'));
+  lista.push("file '"+nome+"'","duration "+duracoesCenas[i]);
+ }
+ lista.push("file '"+prefixo+'_cena_'+(imagens.length-1)+".jpg'");
+ const listaNome=prefixo+'_lista.txt';
+ await ffmpeg.writeFile(listaNome,new TextEncoder().encode(lista.join('\n')));
+ const legendas=segmentos.length?segmentos:controlesImagem.map((x,i)=>({text:x.cena.narracao||x.cena.texto_na_tela||'',sceneIndex:i,startSample:0,endSample:duracoesCenas[i]*sampleRate}));
+ for(let i=0;i<legendas.length;i++){
+  const seg=legendas[i],canvas=document.createElement('canvas');canvas.width=1080;canvas.height=1920;
+  desenharLegenda(canvas.getContext('2d'),seg.text||'');
+  const blobLegenda=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if(!blobLegenda)throw new Error('Não foi possível preparar uma legenda.');
   const nomeLegenda=prefixo+'_legenda_'+i+'.png';
   await ffmpeg.writeFile(nomeLegenda,new Uint8Array(await blobLegenda.arrayBuffer()));
-  const duracao=duracoes[i];
-  lista.push("file '"+nome+"'","duration "+duracao);
+  const duracao=segmentos.length?(seg.endSample-seg.startSample)/sampleRate:duracoesCenas[i];
   listaLegendas.push("file '"+nomeLegenda+"'","duration "+duracao);
  }
- lista.push("file '"+prefixo+'_cena_'+(imagens.length-1)+".jpg'");
- listaLegendas.push("file '"+prefixo+'_legenda_'+(imagens.length-1)+".png'");
- const listaNome=prefixo+'_lista.txt',listaLegendaNome=prefixo+'_legendas.txt';
- await ffmpeg.writeFile(listaNome,new TextEncoder().encode(lista.join('\n')));
+ listaLegendas.push("file '"+prefixo+'_legenda_'+(legendas.length-1)+".png'");
+ const listaLegendaNome=prefixo+'_legendas.txt';
  await ffmpeg.writeFile(listaLegendaNome,new TextEncoder().encode(listaLegendas.join('\n')));
  const vozNome=prefixo+'_voz.wav';
  await ffmpeg.writeFile(vozNome,new Uint8Array(await card.audioBlob.arrayBuffer()));
@@ -369,7 +382,7 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
   mapaAudio='[audio]';
  }else args.push('-filter_complex',filtroVideo);
  args.push('-map','[v]','-map',mapaAudio,'-t',String(audioDuration),'-c:v','libx264','-preset','ultrafast','-crf','23','-r','30','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',prefixo+'.mp4');
- status.textContent='Montando o MP4 com legendas em camada separada e duração baseada no áudio...';
+ status.textContent='Montando MP4: imagens limpas, frases sincronizadas e áudio original...';
  await ffmpeg.exec(args);
  status.textContent='Finalizando arquivo para download...';
  const resultado=await ffmpeg.readFile(prefixo+'.mp4'),blob=new Blob([resultado.buffer],{type:'video/mp4'});
