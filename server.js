@@ -27,7 +27,7 @@ app.post("/api/roteiros", async (req, res) => {
 
 
 const response = await client.models.generateContent({
-  model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+  model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
   contents: `Tema: ${tema.trim()}
 Quantidade: ${quantidade}
 Orientações adicionais: ${orientacao}
