@@ -357,6 +357,8 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
  const resultado=await ffmpeg.readFile(prefixo+'.mp4');
  const blob=new Blob([resultado.buffer],{type:'video/mp4'});
  card.videoBlob=blob;
+ projetoLocal.videos[Number(card.dataset.videoIndex)]=blob;
+ await salvarProjetoLocal();
  if(card.videoURL)URL.revokeObjectURL(card.videoURL);
  card.videoURL=URL.createObjectURL(blob);
  preview.src=card.videoURL;preview.hidden=false;
@@ -436,7 +438,7 @@ async function renderizarVideos(data){
       const dados=await resposta.json();if(!resposta.ok)throw new Error(dados.error||'Não foi possível gerar a imagem.');
       if(!dados.imagem)throw new Error('O servidor não retornou a imagem.');
       resultadoImagem.innerHTML='';const imagem=document.createElement('img');imagem.src=dados.imagem;imagem.alt='Imagem gerada para a cena '+c.numero;resultadoImagem.append(imagem);
-      projetoLocal.imagens[i+'-'+j]=dados.imagem;salvarProjetoLocal();
+      projetoLocal.imagens[i+'-'+j]=dados.imagem;await salvarProjetoLocal();
       const sucesso=document.createElement('p');sucesso.className='image-status';sucesso.textContent='Imagem gerada com sucesso!';resultadoImagem.append(sucesso);gerarImagem.textContent='Gerar outra imagem';
      }catch(erro){aviso.textContent='Erro: '+erro.message;gerarImagem.textContent='Tentar novamente';}
      finally{gerarImagem.disabled=false;}
@@ -463,7 +465,7 @@ async function renderizarVideos(data){
        if(!dados.imagem)throw new Error('O servidor não retornou a imagem.');
        item.resultado.innerHTML='';const imagem=document.createElement('img');imagem.src=dados.imagem;imagem.alt='Imagem gerada para a cena '+item.cena.numero;item.resultado.append(imagem);
        const sucesso=document.createElement('p');sucesso.className='image-status';sucesso.textContent='Imagem gerada com sucesso!';item.resultado.append(sucesso);
-       item.botao.textContent='Gerar outra imagem';concluidas++;
+       projetoLocal.imagens[card.dataset.videoIndex+'-'+controlesImagem.indexOf(item)]=dados.imagem;await salvarProjetoLocal();item.botao.textContent='Gerar outra imagem';concluidas++;
       }catch(erro){
        item.resultado.innerHTML='';const falha=document.createElement('p');falha.className='image-status';falha.textContent='Erro: '+erro.message;item.resultado.append(falha);
        item.botao.textContent='Tentar novamente';erros++;
@@ -535,7 +537,7 @@ async function criar(){
  }catch(e){status.textContent=e.message.includes('Failed to fetch')?'Não foi possível acessar o servidor. Tente novamente em instantes.':e.message;}
  finally{btn.disabled=false;btn.textContent='Criar roteiros';}
 }
-document.addEventListener('DOMContentLoaded',async()=>{try{const salvo=await lerProjetoLocal();if(salvo&&salvo.data){projetoLocal=salvo;await renderizarVideos(salvo.data);}}catch(e){console.warn('Falha ao recuperar projeto:',e);}});
+document.addEventListener('DOMContentLoaded',async()=>{try{const salvo=await lerProjetoLocal();if(salvo&&salvo.data){projetoLocal=salvo;await renderizarVideos(salvo.data,true);}}catch(e){console.warn('Falha ao recuperar projeto:',e);}});
 </script>
 </body>
 </html>
