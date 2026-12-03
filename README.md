@@ -1,6 +1,6 @@
 # BEM.IA — criador de vídeos
 
-A BEM.IA prepara roteiros e cenas em português para vídeos solidários, motivacionais, religiosos e comerciais. O fluxo também pode gerar imagens para cada cena, narração local, legendas sincronizadas e um vídeo MP4 vertical. Os projetos e arquivos produzidos ficam salvos no navegador; o MP4 pode ser baixado ou enviado ao Google Drive.
+A BEM.IA prepara roteiros e cenas em português para vídeos solidários, motivacionais, religiosos e comerciais. O fluxo também pode gerar imagens para cada cena, narração local, legendas sincronizadas e um vídeo MP4 vertical. O projeto ativo e os arquivos produzidos ficam salvos no navegador; ao começar novos roteiros, a aplicação pede confirmação antes de substituir esse projeto. O MP4 pode ser baixado ou enviado ao Google Drive.
 
 ## Como executar localmente
 
