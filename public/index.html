@@ -92,6 +92,70 @@ function selecionarModo(modo){
  document.getElementById('orientacaoLabel').textContent=cfg.orientacao;
  document.getElementById('orientacao').placeholder=cfg.dica;
 }
+
+let narradorWorker=null;
+let narradorPronto=false;
+let narradorAtivo=null;
+let narradorId=0;
+function criarWav(samples,rate){
+ const buffer=new ArrayBuffer(44+samples.length*2);
+ const view=new DataView(buffer);
+ const escrever=(offset,valor)=>{for(let i=0;i<valor.length;i++)view.setUint8(offset+i,valor.charCodeAt(i));};
+ escrever(0,'RIFF');view.setUint32(4,36+samples.length*2,true);escrever(8,'WAVEfmt ');
+ view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+ view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);
+ escrever(36,'data');view.setUint32(40,samples.length*2,true);
+ for(let i=0;i<samples.length;i++)view.setInt16(44+i*2,Math.max(-1,Math.min(1,samples[i]))*32767,true);
+ return new Blob([buffer],{type:'audio/wav'});
+}
+function iniciarNarracao(item){
+ item.id=++narradorId;
+ item.button.textContent='Gerando narração...';
+ item.status.textContent='Transformando o roteiro em áudio. Isso pode levar alguns instantes.';
+ narradorWorker.postMessage({type:'speak',id:item.id,text:item.text,voice:item.voice==='feminina'?0:1,speed:1});
+}
+function prepararNarrador(){
+ if(narradorWorker)return;
+ narradorWorker=new Worker('/tts-worker.js');
+ narradorWorker.onmessage=({data})=>{
+  if(data.type==='status'&&narradorAtivo){
+   narradorAtivo.status.textContent=data.text+(data.progress==null?'':' — '+Math.round(data.progress*100)+'%');
+  }else if(data.type==='ready'){
+   narradorPronto=true;
+   if(narradorAtivo)iniciarNarracao(narradorAtivo);
+  }else if(data.type==='sentence'&&narradorAtivo&&data.id===narradorAtivo.id){
+   narradorAtivo.status.textContent='Gerando áudio: frase '+(data.index+1)+' de '+data.total+'...';
+  }else if(data.type==='done'&&narradorAtivo&&data.id===narradorAtivo.id){
+   const item=narradorAtivo;
+   if(item.url)URL.revokeObjectURL(item.url);
+   item.url=URL.createObjectURL(criarWav(data.audio,data.sampleRate));
+   item.audio.src=item.url;
+   item.audio.hidden=false;
+   item.status.textContent='Narração pronta! Você já pode ouvir o áudio.';
+   item.button.disabled=false;
+   item.button.textContent='Gerar narração novamente';
+   narradorAtivo=null;
+  }else if(data.type==='error'){
+   const item=narradorAtivo;
+   if(item&&(!data.id||data.id===item.id)){
+    item.status.textContent='Não foi possível gerar a voz: '+data.message;
+    item.button.disabled=false;
+    item.button.textContent='Tentar novamente';
+    narradorAtivo=null;
+   }
+  }
+ };
+ narradorWorker.onerror=(event)=>{
+  if(narradorAtivo){
+   narradorAtivo.status.textContent='Falha ao carregar o motor de voz: '+event.message;
+   narradorAtivo.button.disabled=false;
+   narradorAtivo.button.textContent='Tentar novamente';
+   narradorAtivo=null;
+  }
+ };
+ narradorWorker.postMessage({type:'load',base:new URL('/',location.href).href});
+}
+
 async function criar(){
  const tema=document.getElementById('tema').value.trim();
  const quantidade=Number(document.getElementById('quantidade').value);
@@ -119,6 +183,25 @@ async function criar(){
    voiceSelect.value=i%2===0?'masculina':'feminina';
    voiceSelect.dataset.voiceSelector='true';
    voiceWrap.append(voiceLabel,voiceSelect);card.append(voiceWrap);
+   if(Array.isArray(v.cenas)&&v.cenas.some(c=>c.narracao&&c.narracao.trim())){
+    const ttsBox=document.createElement('section');ttsBox.style.marginTop='18px';ttsBox.style.padding='12px';ttsBox.style.background='#edf5f0';ttsBox.style.borderRadius='10px';
+    const ttsButton=document.createElement('button');ttsButton.className='secondary';ttsButton.textContent='Gerar narração completa';
+    const ttsStatus=document.createElement('p');ttsStatus.style.margin='9px 0';ttsStatus.textContent='A voz escolhida acima será usada em todas as cenas deste vídeo.';
+    const ttsAudio=document.createElement('audio');ttsAudio.controls=true;ttsAudio.hidden=true;ttsAudio.style.width='100%';
+    const textoNarracao=v.cenas.map(c=>c.narracao||'').filter(t=>t.trim()).join('\n\n');
+    const item={button:ttsButton,status:ttsStatus,audio:ttsAudio,text:textoNarracao,voice:voiceSelect.value,url:null,id:null};
+    ttsButton.onclick=()=>{
+     if(narradorAtivo)return;
+     item.voice=voiceSelect.value;
+     narradorAtivo=item;
+     ttsButton.disabled=true;ttsButton.textContent='Preparando motor de voz...';
+     ttsStatus.textContent='Na primeira utilização, a BEM.IA baixa o modelo de voz (cerca de 35 MB). Depois ele fica em cache no navegador.';
+     prepararNarrador();
+     if(narradorPronto)iniciarNarracao(item);
+    };
+    ttsBox.append(ttsButton,ttsStatus,ttsAudio);card.append(ttsBox);
+   }
+
    function adicionarBloco(nome,conteudo){
     if(!conteudo)return;
     const subtitulo=document.createElement('h4');subtitulo.textContent=nome;
