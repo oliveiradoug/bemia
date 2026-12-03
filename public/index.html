@@ -630,8 +630,9 @@ async function criar(){
   status.textContent='Informe um tema e uma quantidade entre 1 e 10.';
   status.classList.remove('hidden');return;
  }
+ if(projetoLocal?.data&&!confirm('Criar novos roteiros substituirá o projeto atualmente salvo neste navegador, incluindo imagens, narração e vídeos. Deseja continuar?'))return;
  btn.disabled=true;btn.textContent='Criando...';
- status.textContent='Preparando seus roteiros...';status.classList.remove('hidden');area.innerHTML='';
+ status.textContent='Preparando seus roteiros...';status.classList.remove('hidden');
  try{
   const r=await fetch('/api/roteiros',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tema,quantidade,orientacao,modo:modoAtual})});
   const data=await r.json();
