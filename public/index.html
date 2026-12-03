@@ -362,7 +362,7 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
  linkDownload.href=card.videoURL;linkDownload.download=(v.titulo||'video-bemia').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()+'.mp4';
  linkDownload.hidden=false;
  status.textContent='Vídeo pronto! Confira a prévia e clique em Baixar MP4.';
- const driveBtn=card.querySelector('button.secondary');if(driveBtn&&driveBtn.textContent==='Salvar no Google Drive')driveBtn.disabled=false;
+ const driveBtn=[...card.querySelectorAll('button')].find(b=>b.textContent==='Salvar no Google Drive');if(driveBtn)driveBtn.disabled=false;
 }
 
 async function criar(){
