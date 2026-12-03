@@ -1,5 +1,5 @@
 import express from "express";
-import OpenAI from "openai";
+import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 dotenv.config();
 const app = express();
 const port = process.env.PORT || 3000;
-const apiKey = process.env.OPENAI_API_KEY;
-const client = apiKey ? new OpenAI({ apiKey }) : null;
+const apiKey = process.env.GEMINI_API_KEY;
+const client = apiKey ? new GoogleGenAI({ apiKey }) : null;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 app.use(express.json({ limit: "50kb" }));
@@ -25,23 +25,28 @@ app.post("/api/roteiros", async (req, res) => {
       return res.status(400).json({ error: "Tema inválido ou quantidade fora do intervalo de 1 a 10." });
     }
 
-    const response = await client.responses.create({
-      model: process.env.OPENAI_MODEL || "gpt-6.2-sol",
-      instructions: `Você é roteirista da BEM.IA, projeto brasileiro de solidariedade.
+
+const response = await client.models.generateContent({
+  model: process.env.GEMINI_MODEL || "gemini-3-flash-preview",
+  contents: `Tema: ${tema.trim()}
+Quantidade: ${quantidade}
+Orientações adicionais: ${orientacao}
+Retorne somente JSON válido no formato:
+{"videos":[{"titulo":"...","roteiro":"...","prompt":"..."}]}
+Gere exatamente ${quantidade} vídeos diferentes.`,
+  config: {
+    systemInstruction: `Você é roteirista da BEM.IA, projeto brasileiro de solidariedade.
 Crie conteúdo em português brasileiro, humano, respeitoso e não sensacionalista.
 Não invente histórias reais, nomes, estatísticas, campanhas ou pedidos de doação verificáveis.
 Se usar uma situação fictícia, deixe claro que é uma dramatização.
 Cada vídeo deve ter abordagem distinta, gancho inicial, narração simples, sugestões de cenas,
 texto curto na tela e chamada final ética. Os prompts devem ser úteis para produção vertical 9:16.`,
-      input: `Tema: ${tema.trim()}
-Quantidade: ${quantidade}
-Orientações adicionais: ${orientacao}
-Retorne somente JSON válido no formato:
-{"videos":[{"titulo":"...","roteiro":"...","prompt":"..."}]}
-Gere exatamente ${quantidade} vídeos diferentes.`
-    });
+    responseMimeType: "application/json"
+  }
+});
 
-    let raw = response.output_text || "";
+let raw = response.text || "";
+
     raw = raw.replace(/^```json\s*/i, "").replace(/\s*```$/, "");
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed.videos) || parsed.videos.length !== quantidade) {
