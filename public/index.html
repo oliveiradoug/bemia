@@ -268,7 +268,7 @@ async function carregarFFmpeg(status){
   status.textContent='Baixando o motor de montagem de vídeo (cerca de 31 MB). Isso acontece apenas na primeira utilização...';
   const {FFmpeg}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js');
   const ffmpeg=new FFmpeg();
-  const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd';
+  const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
   async function blobURL(url,tipo){
    const resposta=await fetch(url);
    if(!resposta.ok)throw new Error('Não foi possível baixar o componente de vídeo.');
@@ -499,7 +499,7 @@ async function criar(){
     exportButton.disabled=true;downloadLink.hidden=true;
     try{
      await montarVideoMp4(card,v,controlesImagem,exportStatus,musicaInput.files[0]||null,previewVideo,downloadLink);
-    }catch(erro){exportStatus.textContent='Não foi possível montar o vídeo: '+erro.message;}
+    }catch(erro){console.error('Erro ao montar vídeo BEM.IA:',erro);exportStatus.textContent='Não foi possível montar o vídeo: '+(erro?.message||String(erro)||'Erro desconhecido. Abra o console do navegador (F12) para ver detalhes.');}
     finally{exportButton.disabled=false;}
    };
    exportBox.append(exportButton,driveButton,exportStatus,previewVideo,downloadLink);card.append(exportBox);
