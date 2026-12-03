@@ -16,6 +16,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 app.use(express.json({ limit: "50kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
+// ==========================================
+// ROTA 1 - GERAR ROTEIROS
+// ==========================================
+
 app.post("/api/roteiros", async (req, res) => {
   try {
     if (!client) {
@@ -107,11 +111,75 @@ Retorne somente JSON válido, sem explicações fora do JSON.`,
 
   } catch (err) {
     console.error("Erro em /api/roteiros:", err);
+
     res.status(500).json({
       error: "Falha ao gerar os roteiros. Verifique a configuração e tente novamente."
     });
   }
 });
+
+// ==========================================
+// ROTA 2 - GERAR IMAGEM DE UMA CENA
+// ==========================================
+
+app.post("/api/imagem", async (req, res) => {
+  try {
+    if (!client) {
+      return res.status(503).json({
+        error: "Servidor sem GEMINI_API_KEY. Configure a chave no Render."
+      });
+    }
+
+    const { visual } = req.body || {};
+
+    if (typeof visual !== "string" || !visual.trim()) {
+      return res.status(400).json({
+        error: "Descrição visual da cena não informada."
+      });
+    }
+
+    const resultado = await client.interactions.create({
+      model: process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image",
+      input: `Crie uma imagem cinematográfica e realista para um vídeo solidário da BEM.IA.
+
+Descrição da cena: ${visual.trim()}
+
+Requisitos:
+- Formato vertical 9:16.
+- Aparência fotográfica realista.
+- Iluminação natural e cinematográfica.
+- Composição adequada para TikTok, Shorts e Reels.
+- Não inserir palavras, legendas, logotipos ou marcas d'água.
+- Retratar todas as pessoas com dignidade e respeito.
+- Evitar imagens sensacionalistas ou exploratórias.`,
+      response_format: {
+        type: "image",
+        aspect_ratio: "9:16"
+      }
+    });
+
+    const imagem = resultado.output_image;
+
+    if (!imagem || !imagem.data) {
+      throw new Error("O Google não retornou uma imagem.");
+    }
+
+    res.json({
+      imagem: `data:${imagem.mime_type || "image/png"};base64,${imagem.data}`
+    });
+
+  } catch (err) {
+    console.error("Erro em /api/imagem:", err);
+
+    res.status(500).json({
+      error: "Não foi possível gerar a imagem. Verifique a configuração da API."
+    });
+  }
+});
+
+// ==========================================
+// INICIAR SERVIDOR
+// ==========================================
 
 app.listen(port, () => {
   console.log(`BEM.IA disponível na porta ${port}`);
