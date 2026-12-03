@@ -32,6 +32,7 @@ small{color:#59665f}
 .image-result{margin-top:14px}
 .image-result img{display:block;width:100%;max-width:420px;height:auto;border-radius:12px;border:1px solid #d8e2dc}
 .image-status{margin-top:10px;padding:10px;background:#edf5f0;border-radius:8px;line-height:1.5}
+.production-edit{width:100%;min-height:76px;margin:6px 0 14px;padding:10px;border:1px solid #bdc9c2;border-radius:8px;font:inherit;line-height:1.45;resize:vertical}
 @media(max-width:520px){body{padding:8px}main{padding:18px}.modes{grid-template-columns:1fr}}
 </style>
 </head>
@@ -408,6 +409,26 @@ async function lerProjetoLocal(){const db=await abrirBancoBemIA();return new Pro
 async function gravarProjetoLocal(projeto){try{const db=await abrirBancoBemIA();await new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite');tx.objectStore('dados').put(projeto,'projeto');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch(e){console.warn('Falha ao salvar localmente:',e);}}
 let projetoLocal={data:null,imagens:{},audios:{},videos:{},segments:{}};
 async function salvarProjetoLocal(){await gravarProjetoLocal(projetoLocal);}
+let salvamentoPendente=null;
+function programarSalvamento(){clearTimeout(salvamentoPendente);salvamentoPendente=setTimeout(()=>salvarProjetoLocal(),350);}
+function invalidarVideoMontado(card){
+ if(card.videoURL)URL.revokeObjectURL(card.videoURL);
+ card.videoURL=null;card.videoBlob=null;delete projetoLocal.videos[card.dataset.videoIndex];
+ const preview=card.querySelector('video');if(preview){preview.pause();preview.removeAttribute('src');preview.load();preview.hidden=true;}
+ const link=[...card.querySelectorAll('a')].find(a=>a.textContent.includes('Baixar vídeo MP4'));
+ if(link){link.removeAttribute('href');link.hidden=true;}
+ const drive=[...card.querySelectorAll('button')].find(b=>b.textContent.includes('Google Drive'));
+ if(drive)drive.disabled=true;
+ const status=card.querySelector('.export-status');
+ if(status)status.textContent='O conteúdo mudou. Gere novamente o vídeo MP4 para atualizar o arquivo.';
+}
+function adicionarCampoEditavel(container,nome,objeto,chave,aoAlterar){
+ const id='campo-'+Math.random().toString(36).slice(2);
+ const label=document.createElement('label');label.htmlFor=id;label.textContent=nome;
+ const campo=document.createElement('textarea');campo.id=id;campo.className='production-edit';campo.value=objeto[chave]||'';
+ campo.setAttribute('aria-label',nome);campo.addEventListener('input',()=>{objeto[chave]=campo.value;aoAlterar();});
+ container.append(label,campo);return campo;
+}
 async function renderizarVideos(data,restaurando=false){
  const area=document.getElementById('resultados'),status=document.getElementById('status');area.innerHTML='';
  if(restaurando&&data.modo&&configuracoes[data.modo]){modoAtual=data.modo;document.querySelectorAll('.mode').forEach(botao=>botao.classList.toggle('selected',botao.dataset.mode===modoAtual));}
@@ -416,6 +437,7 @@ async function renderizarVideos(data,restaurando=false){
  (data.videos||[]).forEach((v,i)=>{
    const card=document.createElement('article');card.className='video';card.dataset.videoIndex=i;
    const title=document.createElement('h3');title.textContent='Vídeo '+(i+1)+' — '+(v.titulo||'Roteiro');card.append(title);
+   adicionarCampoEditavel(card,'Título do vídeo',v,'titulo',()=>{title.textContent='Vídeo '+(i+1)+' — '+(v.titulo||'Roteiro');programarSalvamento();});
    const voiceWrap=document.createElement('div');voiceWrap.style.margin='12px 0';
    const voiceLabel=document.createElement('label');voiceLabel.textContent='Voz da narração';voiceLabel.style.margin='0 0 7px';
    const voiceSelect=document.createElement('select');voiceSelect.style.width='100%';voiceSelect.style.padding='12px';voiceSelect.style.border='1px solid #bdc9c2';voiceSelect.style.borderRadius='8px';voiceSelect.style.font='inherit';
@@ -453,14 +475,33 @@ async function renderizarVideos(data,restaurando=false){
     copiar.onclick=()=>{navigator.clipboard.writeText(conteudo);copiar.textContent='Copiado!';};
     card.append(subtitulo,texto,copiar);
    }
-   adicionarBloco('ROTEIRO',v.roteiro);
+   const roteiroLabel=document.createElement('h4');roteiroLabel.textContent='ROTEIRO';card.append(roteiroLabel);
+   adicionarCampoEditavel(card,'Roteiro',v,'roteiro',()=>programarSalvamento());
    if(Array.isArray(v.cenas))v.cenas.forEach((c,j)=>{
     const cena=document.createElement('section');cena.className='video';
     const tituloCena=document.createElement('h4');tituloCena.textContent='CENA '+c.numero+' — '+c.duracao_segundos+'s';cena.append(tituloCena);
-    const campos=[['NARRAÇÃO',c.narracao],['IMAGEM / VÍDEO',c.visual],['TEXTO NA TELA',c.texto_na_tela],['ÁUDIO',c.audio]];
-    campos.forEach(([nome,valor])=>{if(!valor)return;const subtitulo=document.createElement('strong');subtitulo.textContent=nome;const texto=document.createElement('pre');texto.textContent=valor;cena.append(subtitulo,texto);});
+    const campos=[['NARRAÇÃO','narracao'],['IMAGEM / VÍDEO','visual'],['TEXTO NA TELA','texto_na_tela'],['ÁUDIO','audio']];
+    campos.forEach(([nome,chave])=>{
+     adicionarCampoEditavel(cena,nome,c,chave,()=>{
+      projetoLocal.data=data;
+      if(chave==='narracao'){
+       if(itemNarracao){itemNarracao.text=v.cenas.map(x=>x.narracao||'').filter(t=>t.trim()).join('\n\n');itemNarracao.sceneTexts=v.cenas.map(x=>x.narracao||'');}
+       delete projetoLocal.audios[i];delete projetoLocal.segments[i];card.audioBlob=null;card.captionSegments=[];
+       if(itemNarracao?.url){URL.revokeObjectURL(itemNarracao.url);itemNarracao.url=null;}
+       const audio=card.querySelector('audio');if(audio){audio.pause();audio.removeAttribute('src');audio.load();audio.hidden=true;}
+       const ttsStatus=audio?.previousElementSibling;if(ttsStatus)ttsStatus.textContent='A narração foi alterada. Gere o áudio novamente para continuar.';
+       const ttsButton=audio?.previousElementSibling?.previousElementSibling;if(ttsButton){ttsButton.disabled=false;ttsButton.textContent='Gerar narração completa';}
+      }
+      if(chave==='visual'){
+       delete projetoLocal.imagens[i+'-'+j];
+       const resultado=cena.querySelector('.image-result');if(resultado)resultado.replaceChildren();
+      }
+      if(chave==='narracao'||chave==='visual')invalidarVideoMontado(card);
+      programarSalvamento();
+     });
+    });
     const copiarCena=document.createElement('button');copiarCena.className='secondary';copiarCena.textContent='Copiar cena';
-    copiarCena.onclick=()=>{navigator.clipboard.writeText(campos.filter(x=>x[1]).map(x=>x[0]+'\n'+x[1]).join('\n\n'));copiarCena.textContent='Cena copiada!';};
+    copiarCena.onclick=()=>{navigator.clipboard.writeText(campos.map(([nome,chave])=>[nome,c[chave]]).filter(x=>x[1]).map(x=>x[0]+'\n'+x[1]).join('\n\n'));copiarCena.textContent='Cena copiada!';};
     cena.append(copiarCena);
     const gerarImagem=document.createElement('button');gerarImagem.className='secondary';gerarImagem.textContent='Gerar imagem desta cena';gerarImagem.style.marginTop='14px';
     const resultadoImagem=document.createElement('div');resultadoImagem.className='image-result';
@@ -524,7 +565,7 @@ async function renderizarVideos(data,restaurando=false){
     catch(erro){exportStatus.textContent='Não foi possível salvar no Google Drive: '+erro.message;driveButton.textContent='Tentar salvar no Google Drive';}
    };
 
-   const exportStatus=document.createElement('p');exportStatus.className='image-status';exportStatus.textContent='Gere todas as imagens e a narração para liberar a montagem.';
+   const exportStatus=document.createElement('p');exportStatus.className='image-status export-status';exportStatus.textContent='Gere todas as imagens e a narração para liberar a montagem.';
    const previewVideo=document.createElement('video');previewVideo.controls=true;previewVideo.hidden=true;previewVideo.style.width='100%';previewVideo.style.marginTop='12px';
    const downloadLink=document.createElement('a');downloadLink.textContent='Baixar vídeo MP4';downloadLink.hidden=true;downloadLink.style.display='block';downloadLink.style.marginTop='12px';downloadLink.style.fontWeight='bold';downloadLink.style.color='#176b4d';
    exportButton.onclick=async()=>{
@@ -578,3 +619,4 @@ document.addEventListener('DOMContentLoaded',async()=>{try{const salvo=await ler
 </script>
 </body>
 </html>
+
