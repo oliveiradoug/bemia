@@ -483,7 +483,7 @@ async function gravarProjetoLocal(projeto){
   return true;
  }catch(e){console.warn('Falha ao salvar localmente:',e);return false;}
 }
-let projetoLocal={data:null,imagens:{},audios:{},videos:{},segments:{}};
+let projetoLocal={data:null,imagens:{},audios:{},videos:{},segments:{},musicas:{}};
 async function salvarProjetoLocal(){if(projetoLocal?.data&&projetoLocal.id)await gravarProjetoLocal(projetoLocal);}
 async function abrirProjetoSalvo(id){
  if(!id||id===projetoLocal?.id)return;
@@ -511,8 +511,8 @@ async function excluirProjetoSalvo(){
  const db=await abrirBancoBemIA(),lista=await listarProjetosLocais(),restantes=lista.filter(item=>item.id!==id);
  await new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite'),store=tx.objectStore('dados'),req=store.get('projeto-ativo');req.onsuccess=()=>{store.delete('projeto:'+id);store.put(restantes,'lista-projetos');if(req.result===id){if(restantes.length)store.put(restantes[0].id,'projeto-ativo');else store.delete('projeto-ativo');}};req.onerror=()=>reject(req.error);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
  if(projetoLocal.id===id){
-  if(restantes.length){const proximo=await lerChaveProjeto('projeto:'+restantes[0].id);projetoLocal=proximo||{data:null,imagens:{},audios:{},videos:{},segments:{}};if(projetoLocal.data)await renderizarVideos(projetoLocal.data,true);}
-  else{projetoLocal={data:null,imagens:{},audios:{},videos:{},segments:{}};document.getElementById('resultados').replaceChildren();}
+  if(restantes.length){const proximo=await lerChaveProjeto('projeto:'+restantes[0].id);projetoLocal=proximo||{data:null,imagens:{},audios:{},videos:{},segments:{},musicas:{}};if(projetoLocal.data)await renderizarVideos(projetoLocal.data,true);}
+  else{projetoLocal={data:null,imagens:{},audios:{},videos:{},segments:{},musicas:{}};document.getElementById('resultados').replaceChildren();}
  }
  atualizarSeletorProjetos(restantes,projetoLocal.id);
  status.textContent=restantes.length?'Projeto apagado. As outras produções continuam salvas.':'Projeto apagado. Não há outros projetos salvos.';status.classList.remove('hidden');
@@ -535,8 +535,9 @@ async function exportarProjetoSalvo(){
   if(!projetoLocal?.data)throw new Error('Abra ou crie um projeto antes de baixar o backup.');
   status.textContent='Preparando o backup do projeto e dos arquivos salvos...';status.classList.remove('hidden');
   await salvarProjetoLocal();
-  const backup={format:'bem-ia-project',version:1,project:{name:projetoLocal.nome||projetoLocal.data.tema||'Projeto BEM.IA',data:projetoLocal.data,images:projetoLocal.imagens||{},segments:projetoLocal.segments||{},audio:{},videos:{}}};
+  const backup={format:'bem-ia-project',version:1,project:{name:projetoLocal.nome||projetoLocal.data.tema||'Projeto BEM.IA',data:projetoLocal.data,images:projetoLocal.imagens||{},segments:projetoLocal.segments||{},audio:{},music:{},videos:{}}};
   for(const [chave,blob] of Object.entries(projetoLocal.audios||{}))if(blob instanceof Blob)backup.project.audio[chave]=await blobParaBackup(blob);
+  for(const [chave,blob] of Object.entries(projetoLocal.musicas||{}))if(blob instanceof Blob)backup.project.music[chave]=await blobParaBackup(blob);
   for(const [chave,blob] of Object.entries(projetoLocal.videos||{}))if(blob instanceof Blob)backup.project.videos[chave]=await blobParaBackup(blob);
   const arquivo=new Blob([JSON.stringify(backup)],{type:'application/json'});if(arquivo.size>200*1024*1024)throw new Error('O backup passou de 200 MB e não pode ser importado depois. Remova o vídeo montado ou escolha um projeto menor.');const url=URL.createObjectURL(arquivo),link=document.createElement('a');
   const nome=(backup.project.name||'projeto-bemia').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'projeto-bemia';
@@ -554,8 +555,9 @@ async function importarProjetoArquivo(arquivo){
   const backup=JSON.parse(await arquivo.text());
   if(backup.format!=='bem-ia-project'||backup.version!==1||!backup.project?.data||!Array.isArray(backup.project.data.videos))throw new Error('Este arquivo não é um backup compatível da BEM.IA.');
   const origem=backup.project;
-  const projeto={id:'projeto-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),nome:((origem.name||origem.data.tema||'Projeto BEM.IA')+' (importado)').slice(0,100),criadoEm:Date.now(),data:origem.data,imagens:origem.images&&typeof origem.images==='object'?origem.images:{},segments:origem.segments&&typeof origem.segments==='object'?origem.segments:{},audios:{},videos:{}};
+  const projeto={id:'projeto-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),nome:((origem.name||origem.data.tema||'Projeto BEM.IA')+' (importado)').slice(0,100),criadoEm:Date.now(),data:origem.data,imagens:origem.images&&typeof origem.images==='object'?origem.images:{},segments:origem.segments&&typeof origem.segments==='object'?origem.segments:{},audios:{},musicas:{},videos:{}};
   for(const [chave,item] of Object.entries(origem.audio||{}))projeto.audios[chave]=blobDoBackup(item);
+  for(const [chave,item] of Object.entries(origem.music||{}))projeto.musicas[chave]=blobDoBackup(item);
   for(const [chave,item] of Object.entries(origem.videos||{}))projeto.videos[chave]=blobDoBackup(item);
   status.textContent='Salvando cópia importada neste navegador...';
   if(!await gravarProjetoLocal(projeto))throw new Error('Não foi possível salvar o backup. Confira o espaço disponível no navegador.');
@@ -587,7 +589,7 @@ function adicionarCampoEditavel(container,nome,objeto,chave,aoAlterar){
 async function renderizarVideos(data,restaurando=false){
  const area=document.getElementById('resultados'),status=document.getElementById('status');area.innerHTML='';
  if(restaurando&&data.modo&&configuracoes[data.modo]){modoAtual=data.modo;document.querySelectorAll('.mode').forEach(botao=>botao.classList.toggle('selected',botao.dataset.mode===modoAtual));}
- if(!restaurando)projetoLocal={id:'projeto-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),nome:data.tema||data.videos?.[0]?.titulo||'Novo projeto',data,imagens:{},audios:{},videos:{},segments:{}};else{projetoLocal.data=data;projetoLocal.segments=projetoLocal.segments||{};}
+ if(!restaurando)projetoLocal={id:'projeto-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),nome:data.tema||data.videos?.[0]?.titulo||'Novo projeto',data,imagens:{},audios:{},videos:{},segments:{},musicas:{}};else{projetoLocal.data=data;projetoLocal.segments=projetoLocal.segments||{};projetoLocal.musicas=projetoLocal.musicas||{};}
  await salvarProjetoLocal();
  (data.videos||[]).forEach((v,i)=>{
    const card=document.createElement('article');card.className='video';card.dataset.videoIndex=i;
@@ -713,8 +715,10 @@ async function renderizarVideos(data,restaurando=false){
    const exportBox=document.createElement('section');exportBox.style.margin='18px 0';exportBox.style.padding='14px';exportBox.style.border='1px solid #176b4d';exportBox.style.borderRadius='10px';
    const exportTitle=document.createElement('h4');exportTitle.textContent='Montar vídeo final';exportBox.append(exportTitle);
    const musicaLabel=document.createElement('label');musicaLabel.textContent='Trilha instrumental automática (gratuita e CC0)';musicaLabel.style.margin='8px 0';
-   const musicaInfo=document.createElement('p');musicaInfo.textContent='A BEM.IA escolhe uma música conforme a modalidade do vídeo. Se quiser, você pode substituir por um áudio próprio.';musicaInfo.style.fontSize='13px';musicaInfo.style.color='#59665f';exportBox.append(musicaLabel,musicaInfo);
+   const musicaInfo=document.createElement('p');musicaInfo.textContent=projetoLocal.musicas?.[i]?'Trilha personalizada recuperada do projeto; ela será usada na próxima montagem.':'A BEM.IA escolhe uma música conforme a modalidade do vídeo. Se quiser, você pode substituir por um áudio próprio.';musicaInfo.style.fontSize='13px';musicaInfo.style.color='#59665f';exportBox.append(musicaLabel,musicaInfo);
    const musicaInput=document.createElement('input');musicaInput.type='file';musicaInput.accept='audio/*';musicaInput.style.margin='8px 0 12px';musicaInput.setAttribute('aria-label','Substituir a trilha automática por um áudio próprio');exportBox.append(musicaInput);
+   const musicaAutomatica=document.createElement('button');musicaAutomatica.type='button';musicaAutomatica.className='secondary';musicaAutomatica.textContent='Usar trilha automática';musicaAutomatica.disabled=!projetoLocal.musicas?.[i];musicaAutomatica.onclick=async()=>{delete projetoLocal.musicas[i];musicaInput.value='';musicaAutomatica.disabled=true;musicaInfo.textContent='A BEM.IA escolherá uma trilha conforme a modalidade do vídeo.';await salvarProjetoLocal();invalidarVideoMontado(card);};exportBox.append(musicaAutomatica);
+   musicaInput.addEventListener('change',async()=>{const arquivo=musicaInput.files?.[0];if(!arquivo)return;projetoLocal.musicas[i]=arquivo;musicaAutomatica.disabled=false;musicaInfo.textContent='Trilha personalizada salva neste projeto e incluída nos backups.';await salvarProjetoLocal();invalidarVideoMontado(card);});
    const exportButton=document.createElement('button');exportButton.className='primary';exportButton.textContent='Montar vídeo MP4';exportButton.style.width='100%';
    const driveButton=document.createElement('button');driveButton.className='secondary';driveButton.textContent='Salvar no Google Drive';driveButton.style.width='100%';driveButton.disabled=true;
    driveButton.onclick=async()=>{
@@ -728,7 +732,7 @@ async function renderizarVideos(data,restaurando=false){
    exportButton.onclick=async()=>{
     exportButton.disabled=true;downloadLink.hidden=true;
     try{
-     await montarVideoMp4(card,v,controlesImagem,exportStatus,musicaInput.files[0]||null,previewVideo,downloadLink);
+     await montarVideoMp4(card,v,controlesImagem,exportStatus,musicaInput.files[0]||projetoLocal.musicas?.[i]||null,previewVideo,downloadLink);
     }catch(erro){console.error('Erro ao montar vídeo BEM.IA:',erro);exportStatus.textContent='Não foi possível montar o vídeo: '+(erro?.message||String(erro)||'Erro desconhecido. Abra o console do navegador (F12) para ver detalhes.');}
     finally{exportButton.disabled=false;}
    };
