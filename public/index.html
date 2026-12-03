@@ -71,7 +71,7 @@ small{color:#59665f}
 <div id="status" class="status hidden" role="status" aria-live="polite"></div>
 <section id="resultados"></section>
 
-<p><small>Esta etapa gera roteiros e permite solicitar imagens para cada cena. A criação do MP4 completo e a publicação automática serão etapas posteriores. A chave da IA permanece protegida no servidor.</small></p>
+<p><small>A BEM.IA cria roteiros, imagens, narração e vídeos MP4, com opção de salvar no Google Drive. A chave da IA permanece protegida no servidor.</small></p>
 </main>
 
 <script>
@@ -158,6 +158,106 @@ function prepararNarrador(){
  narradorWorker.postMessage({type:'load',base:new URL('/',location.href).href});
 }
 
+
+
+let googleClientId='';
+let googleTokenClient=null;
+let googleAccessToken=null;
+let googleScriptPromise=null;
+async function carregarConfiguracaoGoogle(){
+ if(googleClientId)return googleClientId;
+ const resposta=await fetch('/api/config');
+ const config=await resposta.json();
+ googleClientId=config.googleClientId||'';
+ if(!googleClientId)throw new Error('A integração ainda precisa ser configurada no Render com o GOOGLE_CLIENT_ID.');
+ return googleClientId;
+}
+async function carregarGoogleIdentity(){
+ if(window.google?.accounts?.oauth2)return;
+ if(!googleScriptPromise){
+  googleScriptPromise=new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src='https://accounts.google.com/gsi/client';
+   script.async=true;script.defer=true;
+   script.onload=resolve;script.onerror=()=>reject(new Error('Não foi possível carregar a autorização do Google.'));
+   document.head.append(script);
+  });
+ }
+ await googleScriptPromise;
+}
+async function obterTokenGoogle(){
+ await carregarConfiguracaoGoogle();
+ await carregarGoogleIdentity();
+ if(googleAccessToken)return googleAccessToken;
+ return new Promise((resolve,reject)=>{
+  if(!googleTokenClient){
+   googleTokenClient=google.accounts.oauth2.initTokenClient({
+    client_id:googleClientId,
+    scope:'https://www.googleapis.com/auth/drive.file',
+    callback:(resposta)=>{
+     if(resposta.error){googleAccessToken=null;reject(new Error('O Google não autorizou o acesso ao Drive: '+resposta.error));return;}
+     googleAccessToken=resposta.access_token;
+     resolve(googleAccessToken);
+    },
+    error_callback:(erro)=>reject(new Error(erro.message||'A janela de autorização do Google foi fechada.'))
+   });
+  }else{
+   googleTokenClient.callback=(resposta)=>{
+    if(resposta.error){googleAccessToken=null;reject(new Error('O Google não autorizou o acesso ao Drive: '+resposta.error));return;}
+    googleAccessToken=resposta.access_token;resolve(googleAccessToken);
+   };
+  }
+  googleTokenClient.requestAccessToken({prompt:'consent'});
+ });
+}
+async function googleDriveRequest(url,token,opcoes={}){
+ const resposta=await fetch(url,{...opcoes,headers:{...(opcoes.headers||{}),Authorization:'Bearer '+token}});
+ if(resposta.status===401){googleAccessToken=null;throw new Error('A autorização do Google expirou. Clique novamente em Salvar no Google Drive.');}
+ if(!resposta.ok){
+  let detalhe='Erro ao comunicar com o Google Drive.';
+  try{const dados=await resposta.json();detalhe=dados.error?.message||detalhe;}catch{}
+  throw new Error(detalhe);
+ }
+ return resposta;
+}
+async function obterPastaBemIA(token){
+ const query="name='BEM.IA - Vídeos prontos' and mimeType='application/vnd.google-apps.folder' and trashed=false";
+ const busca=await googleDriveRequest('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(query)+'&pageSize=10&fields=files(id,name)',token);
+ const dados=await busca.json();
+ if(dados.files?.length)return dados.files[0].id;
+ const criada=await googleDriveRequest('https://www.googleapis.com/drive/v3/files?fields=id,name',token,{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({name:'BEM.IA - Vídeos prontos',mimeType:'application/vnd.google-apps.folder'})
+ });
+ return (await criada.json()).id;
+}
+async function salvarVideoNoDrive(card,v,status,botao){
+ if(!card.videoBlob)throw new Error('Monte o vídeo MP4 antes de enviá-lo ao Drive.');
+ botao.disabled=true;botao.textContent='Conectando ao Google...';
+ try{
+  const token=await obterTokenGoogle();
+  status.textContent='Procurando a pasta BEM.IA - Vídeos prontos no seu Drive...';
+  const pasta=await obterPastaBemIA(token);
+  const nome=(v.titulo||'video-bemia').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()+'.mp4';
+  status.textContent='Enviando vídeo para o Google Drive. Não feche esta página...';
+  const inicio=await googleDriveRequest('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,webViewLink',token,{
+   method:'POST',
+   headers:{'Content-Type':'application/json','X-Upload-Content-Type':'video/mp4','X-Upload-Content-Length':String(card.videoBlob.size)},
+   body:JSON.stringify({name:nome,mimeType:'video/mp4',parents:[pasta]})
+  });
+  const endereco=inicio.headers.get('Location');
+  if(!endereco)throw new Error('O Google não retornou o endereço de envio do arquivo.');
+  const envio=await fetch(endereco,{method:'PUT',headers:{'Content-Type':'video/mp4'},body:card.videoBlob});
+  if(!envio.ok)throw new Error('O Google Drive não conseguiu concluir o envio (HTTP '+envio.status+').');
+  const arquivo=await envio.json();
+  status.textContent='Vídeo salvo no Google Drive: '+arquivo.name;
+  let link=status.parentElement.querySelector('.drive-open-link');
+  if(!link){link=document.createElement('a');link.className='drive-open-link';link.target='_blank';link.rel='noopener';link.style.display='block';link.style.marginTop='8px';link.style.color='#176b4d';link.style.fontWeight='bold';status.after(link);}
+  link.href=arquivo.webViewLink||('https://drive.google.com/file/d/'+arquivo.id+'/view');
+  link.textContent='Abrir vídeo no Google Drive';
+  botao.textContent='Salvar novamente no Google Drive';
+ }finally{botao.disabled=false;}
+}
 
 let ffmpegMotor=null;
 let ffmpegCarregando=null;
@@ -255,12 +355,14 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
  status.textContent='Finalizando arquivo para download...';
  const resultado=await ffmpeg.readFile(prefixo+'.mp4');
  const blob=new Blob([resultado.buffer],{type:'video/mp4'});
+ card.videoBlob=blob;
  if(card.videoURL)URL.revokeObjectURL(card.videoURL);
  card.videoURL=URL.createObjectURL(blob);
  preview.src=card.videoURL;preview.hidden=false;
  linkDownload.href=card.videoURL;linkDownload.download=(v.titulo||'video-bemia').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()+'.mp4';
  linkDownload.hidden=false;
  status.textContent='Vídeo pronto! Confira a prévia e clique em Baixar MP4.';
+ const driveBtn=card.querySelector('button.secondary');if(driveBtn&&driveBtn.textContent==='Salvar no Google Drive')driveBtn.disabled=false;
 }
 
 async function criar(){
@@ -383,6 +485,12 @@ async function criar(){
    const musicaLabel=document.createElement('label');musicaLabel.textContent='Trilha de fundo (opcional — use um áudio que você tenha direito de utilizar)';musicaLabel.style.margin='8px 0';
    const musicaInput=document.createElement('input');musicaInput.type='file';musicaInput.accept='audio/*';musicaInput.style.margin='8px 0 12px';exportBox.append(musicaLabel,musicaInput);
    const exportButton=document.createElement('button');exportButton.className='primary';exportButton.textContent='Montar vídeo MP4';exportButton.style.width='100%';
+   const driveButton=document.createElement('button');driveButton.className='secondary';driveButton.textContent='Salvar no Google Drive';driveButton.style.width='100%';driveButton.disabled=true;
+   driveButton.onclick=async()=>{
+    try{await salvarVideoNoDrive(card,v,exportStatus,driveButton);}
+    catch(erro){exportStatus.textContent='Não foi possível salvar no Google Drive: '+erro.message;driveButton.textContent='Tentar salvar no Google Drive';}
+   };
+
    const exportStatus=document.createElement('p');exportStatus.className='image-status';exportStatus.textContent='Gere todas as imagens e a narração para liberar a montagem.';
    const previewVideo=document.createElement('video');previewVideo.controls=true;previewVideo.hidden=true;previewVideo.style.width='100%';previewVideo.style.marginTop='12px';
    const downloadLink=document.createElement('a');downloadLink.textContent='Baixar vídeo MP4';downloadLink.hidden=true;downloadLink.style.display='block';downloadLink.style.marginTop='12px';downloadLink.style.fontWeight='bold';downloadLink.style.color='#176b4d';
@@ -393,7 +501,7 @@ async function criar(){
     }catch(erro){exportStatus.textContent='Não foi possível montar o vídeo: '+erro.message;}
     finally{exportButton.disabled=false;}
    };
-   exportBox.append(exportButton,exportStatus,previewVideo,downloadLink);card.append(exportBox);
+   exportBox.append(exportButton,driveButton,exportStatus,previewVideo,downloadLink);card.append(exportBox);
 
    adicionarBloco('MÚSICA',v.musica);adicionarBloco('EDIÇÃO',v.edicao);adicionarBloco('PROMPT DE PRODUÇÃO',v.prompt);area.append(card);
   });
