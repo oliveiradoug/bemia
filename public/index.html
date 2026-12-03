@@ -183,6 +183,7 @@ async function criar(){
    voiceSelect.value=i%2===0?'masculina':'feminina';
    voiceSelect.dataset.voiceSelector='true';
    voiceWrap.append(voiceLabel,voiceSelect);card.append(voiceWrap);
+   const controlesImagem=[];
    if(Array.isArray(v.cenas)&&v.cenas.some(c=>c.narracao&&c.narracao.trim())){
     const ttsBox=document.createElement('section');ttsBox.style.marginTop='18px';ttsBox.style.padding='12px';ttsBox.style.background='#edf5f0';ttsBox.style.borderRadius='10px';
     const ttsButton=document.createElement('button');ttsButton.className='secondary';ttsButton.textContent='Gerar narração completa';
@@ -235,7 +236,38 @@ async function criar(){
      finally{gerarImagem.disabled=false;}
     };
     cena.append(gerarImagem,resultadoImagem);card.append(cena);
+    controlesImagem.push({cena:c,botao:gerarImagem,resultado:resultadoImagem});
    });
+   if(controlesImagem.length){
+    const loteBox=document.createElement('section');loteBox.style.margin='16px 0';loteBox.style.padding='14px';loteBox.style.border='1px solid #d5e2da';loteBox.style.borderRadius='10px';
+    const loteButton=document.createElement('button');loteButton.className='primary';loteButton.textContent='Gerar imagens de todas as cenas';loteButton.style.width='100%';
+    const loteStatus=document.createElement('p');loteStatus.style.margin='9px 0 0';loteStatus.textContent='Gera uma imagem para cada cena que ainda não tenha imagem.';
+    loteButton.onclick=async()=>{
+     const pendentes=controlesImagem.filter(x=>!x.resultado.querySelector('img')&&x.cena.visual&&x.cena.visual.trim());
+     if(!pendentes.length){loteStatus.textContent='Todas as cenas já têm imagem, ou não possuem descrição visual.';return;}
+     if(!confirm('A BEM.IA vai solicitar '+pendentes.length+' imagem(ns) à Cloudflare. Isso consome sua cota de geração de imagens. Deseja continuar?'))return;
+     loteButton.disabled=true;let concluidas=0,erros=0;
+     for(const item of pendentes){
+      item.botao.disabled=true;item.botao.textContent='Gerando...';item.resultado.innerHTML='';
+      const aviso=document.createElement('p');aviso.className='image-status';aviso.textContent='Aguardando geração...';item.resultado.append(aviso);
+      loteStatus.textContent='Gerando imagem '+(concluidas+erros+1)+' de '+pendentes.length+'. Não feche esta página.';
+      try{
+       const resposta=await fetch('/api/imagem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visual:item.cena.visual,modo:modoAtual})});
+       const dados=await resposta.json();if(!resposta.ok)throw new Error(dados.error||'Não foi possível gerar a imagem.');
+       if(!dados.imagem)throw new Error('O servidor não retornou a imagem.');
+       item.resultado.innerHTML='';const imagem=document.createElement('img');imagem.src=dados.imagem;imagem.alt='Imagem gerada para a cena '+item.cena.numero;item.resultado.append(imagem);
+       const sucesso=document.createElement('p');sucesso.className='image-status';sucesso.textContent='Imagem gerada com sucesso!';item.resultado.append(sucesso);
+       item.botao.textContent='Gerar outra imagem';concluidas++;
+      }catch(erro){
+       item.resultado.innerHTML='';const falha=document.createElement('p');falha.className='image-status';falha.textContent='Erro: '+erro.message;item.resultado.append(falha);
+       item.botao.textContent='Tentar novamente';erros++;
+      }finally{item.botao.disabled=false;}
+     }
+     loteStatus.textContent='Concluído: '+concluidas+' imagem(ns) gerada(s)'+(erros?' e '+erros+' falha(s).':'.');
+     loteButton.textContent='Gerar imagens restantes';loteButton.disabled=false;
+    };
+    loteBox.append(loteButton,loteStatus);card.append(loteBox);
+   }
    adicionarBloco('MÚSICA',v.musica);adicionarBloco('EDIÇÃO',v.edicao);adicionarBloco('PROMPT DE PRODUÇÃO',v.prompt);area.append(card);
   });
   status.textContent='Pronto: '+(data.videos||[]).length+' roteiro(s) gerado(s). Revise as informações antes de produzir.';
