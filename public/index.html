@@ -276,7 +276,8 @@ async function carregarFFmpeg(status){
   }
   const coreURL=await blobURL(base+'/ffmpeg-core.js','text/javascript');
   const wasmURL=await blobURL(base+'/ffmpeg-core.wasm','application/wasm');
-  await ffmpeg.load({coreURL,wasmURL});
+  const classWorkerURL=location.origin+'/ffmpeg-assets/worker.js';
+  await ffmpeg.load({coreURL,wasmURL,classWorkerURL});
   ffmpegMotor=ffmpeg;
   return ffmpeg;
  })();
