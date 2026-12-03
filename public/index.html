@@ -117,7 +117,7 @@ function iniciarNarracao(item){
 function prepararNarrador(){
  if(narradorWorker)return;
  narradorWorker=new Worker('/tts-worker.js');
- narradorWorker.onmessage=({data})=>{
+ narradorWorker.onmessage=async({data})=>{
   if(data.type==='status'&&narradorAtivo){
    narradorAtivo.status.textContent=data.text+(data.progress==null?'':' — '+Math.round(data.progress*100)+'%');
   }else if(data.type==='ready'){
@@ -133,7 +133,11 @@ function prepararNarrador(){
    item.button.closest('.video').audioBlob=item.blob;
    item.audio.src=item.url;
    item.audio.hidden=false;
-   item.status.textContent='Narração pronta! Você já pode ouvir o áudio.';
+   const card=item.button.closest('.video');
+   card.audioBlob=item.blob;
+   projetoLocal.audios[Number(card.dataset.videoIndex)]=item.blob;
+   await salvarProjetoLocal();
+   item.status.textContent='Narração pronta e salva neste navegador! Você já pode ouvir o áudio.';
    item.button.disabled=false;
    item.button.textContent='Gerar narração novamente';
    narradorAtivo=null;
@@ -375,9 +379,10 @@ async function lerProjetoLocal(){const db=await abrirBancoBemIA();return new Pro
 async function gravarProjetoLocal(projeto){try{const db=await abrirBancoBemIA();await new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite');tx.objectStore('dados').put(projeto,'projeto');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});}catch(e){console.warn('Falha ao salvar localmente:',e);}}
 let projetoLocal={data:null,imagens:{},audios:{},videos:{}};
 async function salvarProjetoLocal(){await gravarProjetoLocal(projetoLocal);}
-async function renderizarVideos(data){
+async function renderizarVideos(data,restaurando=false){
  const area=document.getElementById('resultados'),status=document.getElementById('status');area.innerHTML='';
- projetoLocal.data=data;await salvarProjetoLocal();
+ if(!restaurando)projetoLocal={data,imagens:{},audios:{},videos:{}};else projetoLocal.data=data;
+ await salvarProjetoLocal();
  (data.videos||[]).forEach((v,i)=>{
    const card=document.createElement('article');card.className='video';card.dataset.videoIndex=i;
    const title=document.createElement('h3');title.textContent='Vídeo '+(i+1)+' — '+(v.titulo||'Roteiro');card.append(title);
