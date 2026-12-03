@@ -112,6 +112,13 @@ async function criar(){
   (data.videos||[]).forEach((v,i)=>{
    const card=document.createElement('article');card.className='video';
    const title=document.createElement('h3');title.textContent='Vídeo '+(i+1)+' — '+(v.titulo||'Roteiro');card.append(title);
+   const voiceWrap=document.createElement('div');voiceWrap.style.margin='12px 0';
+   const voiceLabel=document.createElement('label');voiceLabel.textContent='Voz da narração';voiceLabel.style.margin='0 0 7px';
+   const voiceSelect=document.createElement('select');voiceSelect.style.width='100%';voiceSelect.style.padding='12px';voiceSelect.style.border='1px solid #bdc9c2';voiceSelect.style.borderRadius='8px';voiceSelect.style.font='inherit';
+   [['masculina','Masculina'],['feminina','Feminina']].forEach(([valor,nome])=>{const opcao=document.createElement('option');opcao.value=valor;opcao.textContent=nome;voiceSelect.append(opcao);});
+   voiceSelect.value=i%2===0?'masculina':'feminina';
+   voiceSelect.dataset.voiceSelector='true';
+   voiceWrap.append(voiceLabel,voiceSelect);card.append(voiceWrap);
    function adicionarBloco(nome,conteudo){
     if(!conteudo)return;
     const subtitulo=document.createElement('h4');subtitulo.textContent=nome;
