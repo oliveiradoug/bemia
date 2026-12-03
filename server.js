@@ -42,6 +42,37 @@ app.get("/ffmpeg-assets/:arquivo", async (req, res) => {
   }
 });
 
+
+const MUSICAS_CC0 = {
+  solidario: [{ arquivo: "afterglow-vast.mp3", titulo: "Afterglow Vast" }, { arquivo: "quiet-room.mp3", titulo: "Quiet Room" }],
+  motivacional: [{ arquivo: "horizon-monolith.mp3", titulo: "Horizon Monolith" }, { arquivo: "evergreen-open-road.mp3", titulo: "Evergreen (Open Road)" }],
+  religioso: [{ arquivo: "quiet-room.mp3", titulo: "Quiet Room" }, { arquivo: "afterglow-vast.mp3", titulo: "Afterglow Vast" }],
+  comercial: [{ arquivo: "overdrive-signal-lost.mp3", titulo: "Overdrive Signal Lost" }, { arquivo: "evergreen-open-road.mp3", titulo: "Evergreen (Open Road)" }]
+};
+const cacheMusicas = new Map();
+app.get("/api/trilha/:modo", async (req, res) => {
+  try {
+    const opcoes = MUSICAS_CC0[req.params.modo];
+    if (!opcoes) return res.status(400).json({ error: "Modalidade de trilha inválida." });
+    const faixa = opcoes[Math.floor(Math.random() * opcoes.length)];
+    let audio = cacheMusicas.get(faixa.arquivo);
+    if (!audio) {
+      const url = "https://raw.githubusercontent.com/farmmer938-lgtm/aeris-cc0-music/main/tracks/" + faixa.arquivo;
+      const resposta = await fetch(url);
+      if (!resposta.ok) throw new Error("A biblioteca gratuita de música está temporariamente indisponível.");
+      const bytes = Buffer.from(await resposta.arrayBuffer());
+      if (bytes.length < 10000 || bytes.length > 15 * 1024 * 1024) throw new Error("O arquivo de música recebido não passou na verificação de tamanho.");
+      audio = bytes;
+      cacheMusicas.set(faixa.arquivo, audio);
+    }
+    res.set({ "Content-Type": "audio/mpeg", "Content-Length": String(audio.length), "Cache-Control": "public, max-age=86400", "X-Track-Name": encodeURIComponent(faixa.titulo), "X-Music-License": "CC0-1.0" });
+    res.send(audio);
+  } catch (erro) {
+    console.error("Erro ao obter trilha instrumental:", erro);
+    res.status(502).json({ error: "Não foi possível obter a trilha instrumental gratuita. Tente novamente ou selecione um arquivo de áudio próprio." });
+  }
+});
+
 const MODOS = {
   solidario: {
     nome: "solidário",
