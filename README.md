@@ -32,7 +32,7 @@ Não publique nem compartilhe o arquivo `.env`. No Render, configure os valores 
 
 1. Escolher a modalidade, informar tema e orientações e gerar os roteiros.
 2. Editar títulos, roteiro e campos de cada cena; as alterações são salvas automaticamente no navegador. Gerar imagens individuais ou em lote.
-3. Gerar e ouvir a narração, que é sincronizada às cenas e às legendas.
+3. Escolher a voz de cada vídeo, gerar e ouvir a narração, que é sincronizada às cenas e às legendas. A voz escolhida fica salva no projeto.
 4. Montar o vídeo vertical MP4 com o texto de destaque de cada cena, legendas sincronizadas, trilha instrumental CC0 ou áudio próprio.
 5. Baixar o MP4 ou, após configurar o Google OAuth, salvá-lo no Drive.
 
