@@ -77,8 +77,11 @@ small{color:#59665f}
 <div class="actions" style="margin-top:10px">
 <button type="button" class="secondary" id="renomear-projeto" onclick="renomearProjetoSalvo()" disabled>Renomear</button>
 <button type="button" class="secondary" id="excluir-projeto" onclick="excluirProjetoSalvo()" disabled>Apagar projeto</button>
+<button type="button" class="secondary" id="exportar-projeto" onclick="exportarProjetoSalvo()" disabled>Baixar backup</button>
+<button type="button" class="secondary" onclick="document.getElementById('importar-projeto-arquivo').click()">Importar backup</button>
+<input id="importar-projeto-arquivo" type="file" accept=".json,application/json" hidden>
 </div>
-<small style="display:block;margin-top:7px">Os projetos ficam salvos somente neste navegador.</small>
+<small style="display:block;margin-top:7px">Os projetos ficam salvos neste navegador. Use o backup para levar uma produção a outro navegador; ele pode ficar grande quando inclui um vídeo.</small>
 </section>
 
 <div id="status" class="status hidden" role="status" aria-live="polite"></div>
@@ -447,11 +450,11 @@ function lerChaveProjeto(chave){return abrirBancoBemIA().then(db=>new Promise((r
 function removerChaveProjeto(chave){return abrirBancoBemIA().then(db=>new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite');tx.objectStore('dados').delete(chave);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);}));}
 function listarProjetosLocais(){return lerChaveProjeto('lista-projetos').then(lista=>Array.isArray(lista)?lista:[]);}
 function atualizarSeletorProjetos(lista,selecionado=projetoLocal?.id){
- const seletor=document.getElementById('projetos-salvos');if(!seletor)return;const renomear=document.getElementById('renomear-projeto'),excluir=document.getElementById('excluir-projeto');
+ const seletor=document.getElementById('projetos-salvos');if(!seletor)return;const renomear=document.getElementById('renomear-projeto'),excluir=document.getElementById('excluir-projeto'),exportar=document.getElementById('exportar-projeto');
  seletor.replaceChildren();
- if(!lista.length){const opcao=document.createElement('option');opcao.value='';opcao.textContent='Nenhum projeto salvo ainda';seletor.append(opcao);seletor.disabled=true;if(renomear)renomear.disabled=true;if(excluir)excluir.disabled=true;return;}
+ if(!lista.length){const opcao=document.createElement('option');opcao.value='';opcao.textContent='Nenhum projeto salvo ainda';seletor.append(opcao);seletor.disabled=true;if(renomear)renomear.disabled=true;if(excluir)excluir.disabled=true;if(exportar)exportar.disabled=true;return;}
  lista.sort((a,b)=>(b.atualizadoEm||0)-(a.atualizadoEm||0)).forEach(item=>{const opcao=document.createElement('option');opcao.value=item.id;const data=item.criadoEm?new Date(item.criadoEm).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';opcao.textContent=(item.nome||'Projeto sem título')+(data?' · '+data:'');seletor.append(opcao);});
- seletor.disabled=false;if(selecionado)seletor.value=selecionado;if(renomear)renomear.disabled=false;if(excluir)excluir.disabled=false;
+ seletor.disabled=false;if(selecionado)seletor.value=selecionado;if(renomear)renomear.disabled=false;if(excluir)excluir.disabled=false;if(exportar)exportar.disabled=false;
 }
 async function lerProjetoLocal(){
  let lista=await listarProjetosLocais(),ativo=await lerChaveProjeto('projeto-ativo'),projeto=null;
@@ -510,6 +513,52 @@ async function excluirProjetoSalvo(){
  atualizarSeletorProjetos(restantes,projetoLocal.id);
  status.textContent=restantes.length?'Projeto apagado. As outras produções continuam salvas.':'Projeto apagado. Não há outros projetos salvos.';status.classList.remove('hidden');
  }catch(e){console.warn('Falha ao apagar projeto:',e);status.textContent='Não foi possível apagar o projeto. Tente novamente.';status.classList.remove('hidden');}
+}
+async function blobParaBackup(blob){
+ const bytes=new Uint8Array(await blob.arrayBuffer()),partes=[],tamanhoParte=32766;
+ for(let inicio=0;inicio<bytes.length;inicio+=tamanhoParte){partes.push(btoa(String.fromCharCode(...bytes.subarray(inicio,Math.min(inicio+tamanhoParte,bytes.length)))));if(inicio&&inicio%4194048===0)await new Promise(resolve=>setTimeout(resolve,0));}
+ return {type:blob.type||'application/octet-stream',size:blob.size,base64:partes.join('')};
+}
+function blobDoBackup(item){
+ if(!item||typeof item.base64!=='string'||typeof item.type!=='string')throw new Error('O backup contém um arquivo inválido.');
+ const texto=item.base64,partes=[],tamanhoParte=32768;
+ for(let inicio=0;inicio<texto.length;inicio+=tamanhoParte){const binario=atob(texto.slice(inicio,inicio+tamanhoParte)),bytes=new Uint8Array(binario.length);for(let i=0;i<binario.length;i++)bytes[i]=binario.charCodeAt(i);partes.push(bytes);}
+ return new Blob(partes,{type:item.type});
+}
+async function exportarProjetoSalvo(){
+ const status=document.getElementById('status');
+ try{
+  if(!projetoLocal?.data)throw new Error('Abra ou crie um projeto antes de baixar o backup.');
+  status.textContent='Preparando o backup do projeto e dos arquivos salvos...';status.classList.remove('hidden');
+  await salvarProjetoLocal();
+  const backup={format:'bem-ia-project',version:1,project:{name:projetoLocal.nome||projetoLocal.data.tema||'Projeto BEM.IA',data:projetoLocal.data,images:projetoLocal.imagens||{},segments:projetoLocal.segments||{},audio:{},videos:{}}};
+  for(const [chave,blob] of Object.entries(projetoLocal.audios||{}))if(blob instanceof Blob)backup.project.audio[chave]=await blobParaBackup(blob);
+  for(const [chave,blob] of Object.entries(projetoLocal.videos||{}))if(blob instanceof Blob)backup.project.videos[chave]=await blobParaBackup(blob);
+  const arquivo=new Blob([JSON.stringify(backup)],{type:'application/json'});if(arquivo.size>200*1024*1024)throw new Error('O backup passou de 200 MB e não pode ser importado depois. Remova o vídeo montado ou escolha um projeto menor.');const url=URL.createObjectURL(arquivo),link=document.createElement('a');
+  const nome=(backup.project.name||'projeto-bemia').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'projeto-bemia';
+  link.href=url;link.download=nome+'-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  status.textContent='Backup baixado. Guarde esse arquivo para restaurar o projeto em outro navegador.';
+ }catch(e){console.warn('Falha ao exportar projeto:',e);status.textContent=e.message||'Não foi possível preparar o backup.';}
+ status.classList.remove('hidden');
+}
+async function importarProjetoArquivo(arquivo){
+ const status=document.getElementById('status');
+ try{
+  if(!arquivo) return;
+  if(arquivo.size>200*1024*1024)throw new Error('Este backup tem mais de 200 MB. Escolha um arquivo menor.');
+  status.textContent='Lendo o arquivo de backup...';status.classList.remove('hidden');
+  const backup=JSON.parse(await arquivo.text());
+  if(backup.format!=='bem-ia-project'||backup.version!==1||!backup.project?.data||!Array.isArray(backup.project.data.videos))throw new Error('Este arquivo não é um backup compatível da BEM.IA.');
+  const origem=backup.project;
+  const projeto={id:'projeto-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),nome:((origem.name||origem.data.tema||'Projeto BEM.IA')+' (importado)').slice(0,100),criadoEm:Date.now(),data:origem.data,imagens:origem.images&&typeof origem.images==='object'?origem.images:{},segments:origem.segments&&typeof origem.segments==='object'?origem.segments:{},audios:{},videos:{}};
+  for(const [chave,item] of Object.entries(origem.audio||{}))projeto.audios[chave]=blobDoBackup(item);
+  for(const [chave,item] of Object.entries(origem.videos||{}))projeto.videos[chave]=blobDoBackup(item);
+  status.textContent='Salvando cópia importada neste navegador...';
+  if(!await gravarProjetoLocal(projeto))throw new Error('Não foi possível salvar o backup. Confira o espaço disponível no navegador.');
+  projetoLocal=projeto;await renderizarVideos(projeto.data,true);
+  status.textContent='Backup importado como um novo projeto. O projeto original continua salvo.';
+ }catch(e){console.warn('Falha ao importar projeto:',e);status.textContent=e.message||'Não foi possível importar o backup.';}
+ status.classList.remove('hidden');
 }
 let salvamentoPendente=null;
 function programarSalvamento(){clearTimeout(salvamentoPendente);salvamentoPendente=setTimeout(()=>salvarProjetoLocal(),350);}
@@ -719,6 +768,7 @@ async function criar(){
 }
 document.addEventListener('DOMContentLoaded',async()=>{
  document.getElementById('projetos-salvos').addEventListener('change',async(event)=>{try{await abrirProjetoSalvo(event.target.value);}catch(e){document.getElementById('status').textContent='Não foi possível abrir este projeto salvo. Tente novamente.';console.warn('Falha ao abrir projeto:',e);}});
+ document.getElementById('importar-projeto-arquivo').addEventListener('change',async(event)=>{try{await importarProjetoArquivo(event.target.files?.[0]);}finally{event.target.value='';}});
  try{const salvo=await lerProjetoLocal();if(salvo&&salvo.data){projetoLocal=salvo;await renderizarVideos(salvo.data,true);}}catch(e){console.warn('Falha ao recuperar projeto:',e);}
 });
 </script>
