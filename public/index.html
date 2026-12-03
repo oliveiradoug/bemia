@@ -338,7 +338,7 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
  }
  lista.push("file '"+prefixo+'_cena_'+(imagens.length-1)+".jpg'");
  const listaNome=prefixo+'_lista.txt';
- await ffmpeg.writeFile(listaNome,new TextEncoder().encode(lista.join('\\n')));
+ await ffmpeg.writeFile(listaNome,new TextEncoder().encode(lista.join('\n')));
  const vozNome=prefixo+'_voz.wav';
  await ffmpeg.writeFile(vozNome,new Uint8Array(await card.audioBlob.arrayBuffer()));
  const args=['-f','concat','-safe','0','-i',listaNome,'-i',vozNome];
