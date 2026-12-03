@@ -371,18 +371,25 @@ async function montarVideoMp4(card,v,controlesImagem,status,arquivoMusica,previe
  await ffmpeg.writeFile(listaLegendaNome,new TextEncoder().encode(listaLegendas.join('\n')));
  const vozNome=prefixo+'_voz.wav';
  await ffmpeg.writeFile(vozNome,new Uint8Array(await card.audioBlob.arrayBuffer()));
- const args=['-f','concat','-safe','0','-i',listaNome,'-f','concat','-safe','0','-i',listaLegendaNome,'-i',vozNome];
- let mapaAudio='2:a';
+ let musicaBlob=arquivoMusica;
+ let nomeTrilha='Arquivo próprio';
+ if(!musicaBlob){
+  status.textContent='Escolhendo uma trilha instrumental gratuita para o vídeo...';
+  const respostaMusica=await fetch('/api/trilha/'+encodeURIComponent(modoAtual));
+  if(!respostaMusica.ok){let detalhe='Biblioteca musical indisponível.';try{detalhe=(await respostaMusica.json()).error||detalhe;}catch{}throw new Error(detalhe);}
+  musicaBlob=await respostaMusica.blob();
+  nomeTrilha=decodeURIComponent(respostaMusica.headers.get('X-Track-Name')||'Trilha instrumental CC0');
+ }
+ const musicaNome=prefixo+'_trilha.mp3';
+ await ffmpeg.writeFile(musicaNome,new Uint8Array(await musicaBlob.arrayBuffer()));
+ const args=['-f','concat','-safe','0','-i',listaNome,'-f','concat','-safe','0','-i',listaLegendaNome,'-i',vozNome,'-stream_loop','-1','-i',musicaNome];
+ const mapaAudio='[audio]';
  const filtroVideo='[0:v][1:v]overlay=0:0:shortest=1,fps=30,format=yuv420p[v]';
- if(arquivoMusica){
-  const extensao=(arquivoMusica.name.split('.').pop()||'mp3').toLowerCase().replace(/[^a-z0-9]/g,'')||'mp3';
-  const musicaNome=prefixo+'_trilha.'+extensao;
-  await ffmpeg.writeFile(musicaNome,new Uint8Array(await arquivoMusica.arrayBuffer()));
-  args.push('-stream_loop','-1','-i',musicaNome,'-filter_complex','[2:a]volume=1.0[voz];[3:a]volume=0.14[trilha];[voz][trilha]amix=inputs=2:duration=first:dropout_transition=2[audio];'+filtroVideo);
-  mapaAudio='[audio]';
- }else args.push('-filter_complex',filtroVideo);
+ const fadeOutInicio=Math.max(0,audioDuration-2.5).toFixed(2);
+ const filtroAudio='[2:a]volume=1.0[voz];[3:a]volume=0.12,afade=t=in:st=0:d=1.8,afade=t=out:st='+fadeOutInicio+':d=2.5[trilha];[voz][trilha]amix=inputs=2:duration=first:dropout_transition=2[audio];'+filtroVideo;
+ args.push('-filter_complex',filtroAudio);
  args.push('-map','[v]','-map',mapaAudio,'-t',String(audioDuration),'-c:v','libx264','-preset','ultrafast','-crf','23','-r','30','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',prefixo+'.mp4');
- status.textContent='Montando MP4: imagens limpas, frases sincronizadas e áudio original...';
+ status.textContent='Montando MP4 com trilha '+nomeTrilha+' em volume baixo, sem cobrir a narração...';
  await ffmpeg.exec(args);
  status.textContent='Finalizando arquivo para download...';
  const resultado=await ffmpeg.readFile(prefixo+'.mp4'),blob=new Blob([resultado.buffer],{type:'video/mp4'});
@@ -506,8 +513,9 @@ async function renderizarVideos(data,restaurando=false){
 
    const exportBox=document.createElement('section');exportBox.style.margin='18px 0';exportBox.style.padding='14px';exportBox.style.border='1px solid #176b4d';exportBox.style.borderRadius='10px';
    const exportTitle=document.createElement('h4');exportTitle.textContent='Montar vídeo final';exportBox.append(exportTitle);
-   const musicaLabel=document.createElement('label');musicaLabel.textContent='Trilha de fundo (opcional — use um áudio que você tenha direito de utilizar)';musicaLabel.style.margin='8px 0';
-   const musicaInput=document.createElement('input');musicaInput.type='file';musicaInput.accept='audio/*';musicaInput.style.margin='8px 0 12px';exportBox.append(musicaLabel,musicaInput);
+   const musicaLabel=document.createElement('label');musicaLabel.textContent='Trilha instrumental automática (gratuita e CC0)';musicaLabel.style.margin='8px 0';
+   const musicaInfo=document.createElement('p');musicaInfo.textContent='A BEM.IA escolhe uma música conforme a modalidade do vídeo. Se quiser, você pode substituir por um áudio próprio.';musicaInfo.style.fontSize='13px';musicaInfo.style.color='#59665f';exportBox.append(musicaLabel,musicaInfo);
+   const musicaInput=document.createElement('input');musicaInput.type='file';musicaInput.accept='audio/*';musicaInput.style.margin='8px 0 12px';musicaInput.setAttribute('aria-label','Substituir a trilha automática por um áudio próprio');exportBox.append(musicaInput);
    const exportButton=document.createElement('button');exportButton.className='primary';exportButton.textContent='Montar vídeo MP4';exportButton.style.width='100%';
    const driveButton=document.createElement('button');driveButton.className='secondary';driveButton.textContent='Salvar no Google Drive';driveButton.style.width='100%';driveButton.disabled=true;
    driveButton.onclick=async()=>{
