@@ -74,6 +74,10 @@ small{color:#59665f}
 <select id="projetos-salvos" style="width:100%;padding:12px;border:1px solid #bdc9c2;border-radius:8px;font:inherit" disabled>
 <option value="">Nenhum projeto salvo ainda</option>
 </select>
+<div class="actions" style="margin-top:10px">
+<button type="button" class="secondary" id="renomear-projeto" onclick="renomearProjetoSalvo()" disabled>Renomear</button>
+<button type="button" class="secondary" id="excluir-projeto" onclick="excluirProjetoSalvo()" disabled>Apagar projeto</button>
+</div>
 <small style="display:block;margin-top:7px">Os projetos ficam salvos somente neste navegador.</small>
 </section>
 
@@ -443,11 +447,11 @@ function lerChaveProjeto(chave){return abrirBancoBemIA().then(db=>new Promise((r
 function removerChaveProjeto(chave){return abrirBancoBemIA().then(db=>new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite');tx.objectStore('dados').delete(chave);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);}));}
 function listarProjetosLocais(){return lerChaveProjeto('lista-projetos').then(lista=>Array.isArray(lista)?lista:[]);}
 function atualizarSeletorProjetos(lista,selecionado=projetoLocal?.id){
- const seletor=document.getElementById('projetos-salvos');if(!seletor)return;
+ const seletor=document.getElementById('projetos-salvos');if(!seletor)return;const renomear=document.getElementById('renomear-projeto'),excluir=document.getElementById('excluir-projeto');
  seletor.replaceChildren();
- if(!lista.length){const opcao=document.createElement('option');opcao.value='';opcao.textContent='Nenhum projeto salvo ainda';seletor.append(opcao);seletor.disabled=true;return;}
+ if(!lista.length){const opcao=document.createElement('option');opcao.value='';opcao.textContent='Nenhum projeto salvo ainda';seletor.append(opcao);seletor.disabled=true;if(renomear)renomear.disabled=true;if(excluir)excluir.disabled=true;return;}
  lista.sort((a,b)=>(b.atualizadoEm||0)-(a.atualizadoEm||0)).forEach(item=>{const opcao=document.createElement('option');opcao.value=item.id;const data=item.criadoEm?new Date(item.criadoEm).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';opcao.textContent=(item.nome||'Projeto sem título')+(data?' · '+data:'');seletor.append(opcao);});
- seletor.disabled=false;if(selecionado)seletor.value=selecionado;
+ seletor.disabled=false;if(selecionado)seletor.value=selecionado;if(renomear)renomear.disabled=false;if(excluir)excluir.disabled=false;
 }
 async function lerProjetoLocal(){
  let lista=await listarProjetosLocais(),ativo=await lerChaveProjeto('projeto-ativo'),projeto=null;
@@ -480,6 +484,32 @@ async function abrirProjetoSalvo(id){
  const salvo=await lerChaveProjeto('projeto:'+id);
  if(!salvo?.data)return;
  projetoLocal=salvo;await renderizarVideos(salvo.data,true);
+}
+async function renomearProjetoSalvo(){
+ const id=document.getElementById('projetos-salvos').value;if(!id)return;
+ const projeto=await lerChaveProjeto('projeto:'+id);if(!projeto)return;
+ const nome=prompt('Nome deste projeto:',projeto.nome||projeto.data?.tema||'Projeto');
+ if(nome===null)return;
+ if(!nome.trim()){document.getElementById('status').textContent='Digite um nome para o projeto.';document.getElementById('status').classList.remove('hidden');return;}
+ projeto.nome=nome.trim().slice(0,100);const salvo=await gravarProjetoLocal(projeto),status=document.getElementById('status');
+ status.textContent=salvo?'Projeto renomeado.':'Não foi possível salvar o novo nome. Confira o espaço disponível no navegador.';status.classList.remove('hidden');
+}
+async function excluirProjetoSalvo(){
+ const status=document.getElementById('status');
+ try{
+ const seletor=document.getElementById('projetos-salvos'),id=seletor.value;if(!id)return;
+ const escolhido=await lerChaveProjeto('projeto:'+id);if(!escolhido)return;
+ if(!confirm('Apagar “'+(escolhido.nome||'Projeto sem título')+'” e os arquivos salvos dele neste navegador? Essa ação não pode ser desfeita.'))return;
+ clearTimeout(salvamentoPendente);await salvarProjetoLocal();
+ const db=await abrirBancoBemIA(),lista=await listarProjetosLocais(),restantes=lista.filter(item=>item.id!==id);
+ await new Promise((resolve,reject)=>{const tx=db.transaction('dados','readwrite'),store=tx.objectStore('dados'),req=store.get('projeto-ativo');req.onsuccess=()=>{store.delete('projeto:'+id);store.put(restantes,'lista-projetos');if(req.result===id){if(restantes.length)store.put(restantes[0].id,'projeto-ativo');else store.delete('projeto-ativo');}};req.onerror=()=>reject(req.error);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+ if(projetoLocal.id===id){
+  if(restantes.length){const proximo=await lerChaveProjeto('projeto:'+restantes[0].id);projetoLocal=proximo||{data:null,imagens:{},audios:{},videos:{},segments:{}};if(projetoLocal.data)await renderizarVideos(projetoLocal.data,true);}
+  else{projetoLocal={data:null,imagens:{},audios:{},videos:{},segments:{}};document.getElementById('resultados').replaceChildren();}
+ }
+ atualizarSeletorProjetos(restantes,projetoLocal.id);
+ status.textContent=restantes.length?'Projeto apagado. As outras produções continuam salvas.':'Projeto apagado. Não há outros projetos salvos.';status.classList.remove('hidden');
+ }catch(e){console.warn('Falha ao apagar projeto:',e);status.textContent='Não foi possível apagar o projeto. Tente novamente.';status.classList.remove('hidden');}
 }
 let salvamentoPendente=null;
 function programarSalvamento(){clearTimeout(salvamentoPendente);salvamentoPendente=setTimeout(()=>salvarProjetoLocal(),350);}
