@@ -150,6 +150,8 @@ function prepararNarrador(){
    item.audio.src=item.url;
    item.audio.hidden=false;
    const card=item.button.closest('.video');
+   const seletorVoz=card.querySelector('[data-voice-selector]');if(seletorVoz)seletorVoz.disabled=false;
+   invalidarVideoMontado(card);
    card.audioBlob=item.blob;
    card.captionSegments=data.segments||[];
    const videoIndex=Number(card.dataset.videoIndex);
@@ -166,6 +168,7 @@ function prepararNarrador(){
     item.status.textContent='Não foi possível gerar a voz: '+data.message;
     item.button.disabled=false;
     item.button.textContent='Tentar novamente';
+    const seletorVoz=item.button.closest('.video')?.querySelector('[data-voice-selector]');if(seletorVoz)seletorVoz.disabled=false;
     narradorAtivo=null;
    }
   }
@@ -175,6 +178,7 @@ function prepararNarrador(){
    narradorAtivo.status.textContent='Falha ao carregar o motor de voz: '+event.message;
    narradorAtivo.button.disabled=false;
    narradorAtivo.button.textContent='Tentar novamente';
+   const seletorVoz=narradorAtivo.button.closest('.video')?.querySelector('[data-voice-selector]');if(seletorVoz)seletorVoz.disabled=false;
    narradorAtivo=null;
   }
  };
@@ -593,7 +597,7 @@ async function renderizarVideos(data,restaurando=false){
    const voiceLabel=document.createElement('label');voiceLabel.textContent='Voz da narração';voiceLabel.style.margin='0 0 7px';
    const voiceSelect=document.createElement('select');voiceSelect.style.width='100%';voiceSelect.style.padding='12px';voiceSelect.style.border='1px solid #bdc9c2';voiceSelect.style.borderRadius='8px';voiceSelect.style.font='inherit';
    [['masculina','Masculina'],['feminina','Feminina']].forEach(([valor,nome])=>{const opcao=document.createElement('option');opcao.value=valor;opcao.textContent=nome;voiceSelect.append(opcao);});
-   voiceSelect.value=i%2===0?'masculina':'feminina';
+   voiceSelect.value=v.voz==='feminina'||v.voz==='masculina'?v.voz:(i%2===0?'masculina':'feminina');
    voiceSelect.dataset.voiceSelector='true';
    voiceWrap.append(voiceLabel,voiceSelect);card.append(voiceWrap);
    const controlesImagem=[];
@@ -609,14 +613,16 @@ async function renderizarVideos(data,restaurando=false){
     ttsButton.onclick=()=>{
      if(narradorAtivo)return;
      item.voice=voiceSelect.value;
+     v.voz=item.voice;programarSalvamento();
      narradorAtivo=item;
-     ttsButton.disabled=true;ttsButton.textContent='Preparando motor de voz...';
+     ttsButton.disabled=true;voiceSelect.disabled=true;ttsButton.textContent='Preparando motor de voz...';
      ttsStatus.textContent='Na primeira utilização, a BEM.IA baixa o modelo de voz (cerca de 35 MB). Depois ele fica em cache no navegador.';
      prepararNarrador();
      if(narradorPronto)iniciarNarracao(item);
     };
     ttsBox.append(ttsButton,ttsStatus,ttsAudio);card.append(ttsBox);
    }
+   voiceSelect.addEventListener('change',()=>{v.voz=voiceSelect.value;if(itemNarracao&&card.audioBlob)itemNarracao.status.textContent='A narração atual continua disponível. A voz escolhida será usada quando você gerar a narração novamente.';programarSalvamento();});
 
    function adicionarBloco(nome,conteudo){
     if(!conteudo)return;
